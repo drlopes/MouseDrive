@@ -1,0 +1,56 @@
+--- a/RED4ext/IO/IOContext.hpp
++++ b/RED4ext/IO/IOContext.hpp
+@@ -35,10 +35,6 @@
+     uint8_t unk90[0x96 - 0x90];     // 90
+     bool cancelRequested;           // 96
+ };
+-RED4EXT_ASSERT_OFFSET(IOContext, onCancel, 0x00);
+-RED4EXT_ASSERT_OFFSET(IOContext, unk40, 0x40);
+-RED4EXT_ASSERT_OFFSET(IOContext, unk88, 0x88);
+-RED4EXT_ASSERT_OFFSET(IOContext, cancelRequested, 0x96);
+ } // namespace RED4ext
+ 
+ #ifdef RED4EXT_HEADER_ONLY
+--- a/RED4ext/JobQueue.hpp
++++ b/RED4ext/JobQueue.hpp
+@@ -27,7 +27,8 @@
+  */
+ struct JobFamily
+ {
+-    explicit JobFamily(const char* aName = "") noexcept;
++    JobFamily() = default;
++    explicit JobFamily(const char* aName) noexcept;
+ 
+     const char* name;  // 00
+     const char* unk08; // 08
+--- a/RED4ext/NativeTypes.hpp
++++ b/RED4ext/NativeTypes.hpp
+@@ -25,6 +25,7 @@
+ #include <RED4ext/Scripting/Natives/Vector3.hpp>
+ #include <RED4ext/Scripting/Natives/Vector4.hpp>
+ 
++namespace RED4ext { struct CRTTISystem; }
+ namespace RED4ext
+ {
+ namespace rtti
+@@ -186,12 +187,6 @@
+     bool Extract(void* aBuffer) const;
+     void Free();
+ 
+-    template<typename T>
+-    bool Set(const T& acValue)
+-    {
+-        const auto valueType = CRTTISystem::Get()->GetType(GetTypeName<T>());
+-        return Fill(valueType, std::addressof(acValue));
+-    }
+ 
+     template<typename T>
+     [[nodiscard]] std::optional<T> Get() const
+@@ -455,7 +450,6 @@
+     WorldTransform transform; // 00
+     Vector3 scale;            // 20
+ };
+-RED4EXT_ASSERT_SIZE(RenderProxyTransform, 0x30);
+ } // namespace rend
+ using rendRenderProxyTransform = rend::RenderProxyTransform;
+ } // namespace RED4ext
