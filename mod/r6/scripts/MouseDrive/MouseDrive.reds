@@ -1,9 +1,9 @@
-// MouseDrive 0.5 - tells the plugin where the camera looks and when it may steer.
+// MouseDrive 0.6 - tells the plugin where the camera looks and when it may steer.
 // The steering itself is in red4ext/plugins/MouseDrive/MouseDrive.dll.
 
 // flags: 1 = the mouse may steer
 // returns: 1 = steering with the mouse right now
-public static native func MouseDrive_Feed(vehicle: wref<VehicleObject>, flags: Int32, speed: Float, key: Int32, sensitivity: Float, view: Int32, lookX: Float, lookY: Float, carX: Float, carY: Float) -> Int32;
+public static native func MouseDrive_Feed(vehicle: wref<VehicleObject>, flags: Int32, speed: Float, key: Int32, sensitivity: Float, aim: Float, view: Int32, lookX: Float, lookY: Float, carX: Float, carY: Float) -> Int32;
 
 public class MouseDriveSettings extends IScriptable {
   @runtimeProperty("ModSettings.mod", "MouseDrive")
@@ -11,6 +11,15 @@ public class MouseDriveSettings extends IScriptable {
   @runtimeProperty("ModSettings.displayName", "Hold to steer")
   @runtimeProperty("ModSettings.description", "Hold this while driving and the vehicle goes where you look. It does nothing while a weapon is out.")
   public let mouseDriveKey: EInputKey = EInputKey.IK_LeftMouse;
+
+  @runtimeProperty("ModSettings.mod", "MouseDrive")
+  @runtimeProperty("ModSettings.category", "Mouse steering")
+  @runtimeProperty("ModSettings.displayName", "First-person sensitivity (%)")
+  @runtimeProperty("ModSettings.description", "How hard the vehicle turns when you look to the side in first person. Lower is calmer, higher is sharper. Third person is not affected.")
+  @runtimeProperty("ModSettings.min", "10")
+  @runtimeProperty("ModSettings.max", "200")
+  @runtimeProperty("ModSettings.step", "5")
+  public let mouseDriveFirstPerson: Int32 = 75;
 
   @if(ModuleExists("ModSettingsModule"))
   public func Load() -> Void {
@@ -57,7 +66,7 @@ private final func MouseDriveSchedule(delay: Float) -> Void {
 public final func MouseDriveUpdate() -> Void {
   let vehicle: wref<VehicleObject> = GetMountedVehicle(this);
   if !IsDefined(vehicle) || !vehicle.IsPlayerDriver() {
-    MouseDrive_Feed(null, 0, 0.0, 0, 1.0, 0, 0.0, 1.0, 0.0, 1.0);
+    MouseDrive_Feed(null, 0, 0.0, 0, 1.0, 1.0, 0, 0.0, 1.0, 0.0, 1.0);
     this.MouseDriveSchedule(0.25);
     return;
   }
@@ -69,9 +78,10 @@ public final func MouseDriveUpdate() -> Void {
   let look: Vector4 = GameInstance.GetCameraSystem(this.GetGame()).GetActiveCameraForward();
   let heading: Vector4 = vehicle.GetWorldForward();
   let view: Int32 = Equals(vehicle.GetCameraManager().GetActivePerspective(), vehicleCameraPerspective.FPP) ? 0 : 1;
+  let aim: Float = view == 0 ? Cast<Float>(this.mouseDriveSettings.mouseDriveFirstPerson) / 100.0 : 1.0;
   // Along the vehicle, so backing up is negative.
   let speed: Float = Vector4.Dot(vehicle.GetLinearVelocity(), heading);
-  MouseDrive_Feed(vehicle, flags, speed, EnumInt(this.mouseDriveSettings.mouseDriveKey), this.MouseDriveSensitivity(), view, look.X, look.Y, heading.X, heading.Y);
+  MouseDrive_Feed(vehicle, flags, speed, EnumInt(this.mouseDriveSettings.mouseDriveKey), this.MouseDriveSensitivity(), aim, view, look.X, look.Y, heading.X, heading.Y);
   this.MouseDriveSchedule(0.001);
 }
 

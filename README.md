@@ -6,7 +6,14 @@ Working title. Made for game version 2.5.
 
 ## Requirements
 
-redscript, RED4ext, Codeware and Mod Settings. The key can be changed in Mod Settings. Strength follows the game's own steering sensitivity slider.
+redscript, RED4ext, Codeware and Mod Settings. Strength follows the game's own steering sensitivity slider.
+
+## Settings
+
+In Mod Settings, under MouseDrive:
+
+- **Hold to steer:** the key, left mouse button by default.
+- **First-person sensitivity (%):** how hard the vehicle turns when you look to the side in first person. 75 by default, 10 to 200. Third person is not affected.
 
 ## Build
 
@@ -40,6 +47,12 @@ This writes `dist/MouseDrive-<version>.zip`, ready to install with Vortex.
 
 Lower `TURN_TIME` is sharper. Too low and the car weaves at speed.
 
+### First person works like a stick
+
+In third person the view stays put while the vehicle turns, so the vehicle arrives where you look. In first person the view turns along with the vehicle (measured in the game with 0.5), and the mouse input written by the plugin doesn't change that. Looking aside is therefore a turn that lasts until you look ahead again. The first-person setting scales how far aside counts, in `aim`.
+
+### Motorcycles
+
 Motorcycles use `bike_steer`, with `BIKE_TIME` and `BIKE_PREDICT`. `sim/bike.c` is the model they were tuned on. The steering input answers almost in proportion there (about 45 degrees per second at full steering), so no wheel angle is needed. The game leans the bike by itself:
 
 - Target lean = input curve x speed curve x the bike's maximum lean, straight from the steering input.
@@ -55,9 +68,8 @@ Motorcycles use `bike_steer`, with `BIKE_TIME` and `BIKE_PREDICT`. `sim/bike.c` 
 
 ## Status
 
-- **Cars:** done. Tested in the game with 0.4.
-- **Motorcycles:** steered properly since 0.5, tuned on a recorded ride. Waiting for its first ride in the real game.
-- **First person:** the camera has been measured in the real game, but the feel hasn't been judged yet.
+- **Cars and motorcycles:** done in third person, tested in the game with 0.5.
+- **First person:** works in the game. Its sensitivity setting is new in 0.6.
 
 ## New version
 

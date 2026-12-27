@@ -7,7 +7,7 @@
 #define STEER lk_clamp((look - psi - seen * .3f) / 25, -1, 1)
 #define EASE 135.f
 #else
-#define STEER bike_steer(look, psi, seen, v, b.strength, 1)
+#define STEER bike_steer(look, psi, seen, v, b.strength, 1, 1)
 #define EASE 1000.f
 #endif
 typedef struct { float t90, over, wobble; } Res;

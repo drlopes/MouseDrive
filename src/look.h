@@ -20,10 +20,14 @@
 static float lk_clamp(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 static float lk_wrap(float a) { a = fmodf(a, 360); return a > 180 ? a - 360 : a < -180 ? a + 360 : a; }
 
+/* In first person the view turns along with the vehicle, so where you look is not a place to arrive
+ * at but a stick: the further to the side, the harder it turns, for as long as you look there.
+ * `aim` (the mod's own setting) scales that distance only, so it can't make the steering shake. */
+
 /* Front wheel angle to go from heading `car` to `look`. sensitivity 0..1: the game's own slider. */
-static float look_steer(float look, float car, float yaw_rate, float speed, float wheelbase, float slip, float sensitivity)
+static float look_steer(float look, float car, float yaw_rate, float speed, float wheelbase, float slip, float sensitivity, float aim)
 {
-    float error = lk_wrap(look - car), a = error - yaw_rate * PREDICT, v = speed < 2 ? 2 : speed, rate;
+    float error = lk_wrap(look - car) * aim, a = error - yaw_rate * PREDICT, v = speed < 2 ? 2 : speed, rate;
     if (fabsf(error) > 90) a = error; /* turning around: keep the direction */
     rate = a / TURN_TIME * sensitivity / DEG;
     return atanf(wheelbase * rate / v) * DEG + slip * rate * v / 9.8f;
@@ -59,9 +63,9 @@ static float bike_rate(float speed) /* deg/s at full steering, measured in the g
     for (i = 1; i < 6; i++) if (speed < at[i]) return rate[i - 1] + (rate[i] - rate[i - 1]) * (speed - at[i - 1]) / (at[i] - at[i - 1]);
     return rate[5];
 }
-static float bike_steer(float look, float heading, float yaw_rate, float speed, float strength, float sensitivity)
+static float bike_steer(float look, float heading, float yaw_rate, float speed, float strength, float sensitivity, float aim)
 {
-    float error = lk_wrap(look - heading), a = error - yaw_rate * BIKE_PREDICT;
+    float error = lk_wrap(look - heading) * aim, a = error - yaw_rate * BIKE_PREDICT;
     if (fabsf(error) > 90) a = error;
     return lk_clamp(a / BIKE_TIME * sensitivity / (bike_rate(speed) * (strength > 0 ? strength : 1)), -1, 1);
 }

@@ -10,7 +10,7 @@
 static float old(float look, float psi, float r, float v, float L) { float a = look - psi - r * .18f, h = v * .3f < 2.5f ? 2.5f : v * .3f; return atanf(L * 2 * (fabsf(a) >= 90 ? (a > 0 ? 1 : -1) : sinf(a / DEG)) / h) * DEG; }
 #define STEER old(A[a], psi, r, V[v], C[c].base)
 #else
-#define STEER look_steer(A[a], psi, r, V[v], C[c].base, guess, 1)
+#define STEER look_steer(A[a], psi, r, V[v], C[c].base, guess, 1, 1)
 #endif
 typedef struct { float slip, lag, base, lock, gmax; const char *n; } Car;
 static const Car C[] = { {12,.10f,2.69f,50,3,"your car"}, {6,.10f,2.6f,45,3,"sharper car"}, {15,.18f,3.6f,40,1.6f,"heavy, slow"}, {8,.05f,2.6f,45,3,"nimble"}, {12,.10f,2.69f,50,1.0f,"your car, low grip"} };
