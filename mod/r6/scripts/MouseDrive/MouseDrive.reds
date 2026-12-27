@@ -1,9 +1,9 @@
-// MouseDrive 0.1 - tells the plugin when the mouse may steer.
+// MouseDrive 0.2 - tells the plugin when the mouse may steer.
 // The steering itself is in red4ext/plugins/MouseDrive/MouseDrive.dll.
 
-// flags: 1 = the mouse may steer, 2 = A and D may be eased, 4 = ease them
+// flags: 1 = the mouse may steer
 // returns: 1 = steering with the mouse right now
-public static native func MouseDrive_Feed(vehicle: wref<VehicleObject>, flags: Int32, speed: Float, key: Int32, sensitivity: Float, calm: Float) -> Int32;
+public static native func MouseDrive_Feed(vehicle: wref<VehicleObject>, flags: Int32, speed: Float, key: Int32, sensitivity: Float) -> Int32;
 
 public class MouseDriveSettings extends IScriptable {
   @runtimeProperty("ModSettings.mod", "MouseDrive")
@@ -14,33 +14,9 @@ public class MouseDriveSettings extends IScriptable {
 
   @runtimeProperty("ModSettings.mod", "MouseDrive")
   @runtimeProperty("ModSettings.category", "Mouse steering")
-  @runtimeProperty("ModSettings.displayName", "Sensitivity")
-  @runtimeProperty("ModSettings.description", "How far the wheels turn for the same hand movement.")
-  @runtimeProperty("ModSettings.step", "0.05")
-  @runtimeProperty("ModSettings.min", "0.2")
-  @runtimeProperty("ModSettings.max", "4.0")
-  public let mouseDriveSensitivity: Float = 1.0;
-
-  @runtimeProperty("ModSettings.mod", "MouseDrive")
-  @runtimeProperty("ModSettings.category", "Mouse steering")
-  @runtimeProperty("ModSettings.displayName", "Calmer at speed")
-  @runtimeProperty("ModSettings.description", "How much gentler steering gets as you go faster. 0 is the same at any speed.")
-  @runtimeProperty("ModSettings.step", "0.1")
-  @runtimeProperty("ModSettings.min", "0.0")
-  @runtimeProperty("ModSettings.max", "2.0")
-  public let mouseDriveCalm: Float = 1.0;
-
-  @runtimeProperty("ModSettings.mod", "MouseDrive")
-  @runtimeProperty("ModSettings.category", "Mouse steering")
   @runtimeProperty("ModSettings.displayName", "Center the camera")
   @runtimeProperty("ModSettings.description", "Bring the camera behind the vehicle when mouse steering starts.")
   public let mouseDriveCamera: Bool = true;
-
-  @runtimeProperty("ModSettings.mod", "MouseDrive")
-  @runtimeProperty("ModSettings.category", "Keyboard steering")
-  @runtimeProperty("ModSettings.displayName", "Smooth left and right keys")
-  @runtimeProperty("ModSettings.description", "Tap to nudge, hold to turn further. Also works in vehicle combat.")
-  public let mouseDriveSmoothKeys: Bool = true;
 
   @if(ModuleExists("ModSettingsModule"))
   public func Load() -> Void {
@@ -90,7 +66,7 @@ public final func MouseDriveUpdate() -> Void {
   let settings: ref<MouseDriveSettings> = this.mouseDriveSettings;
   let vehicle: wref<VehicleObject> = GetMountedVehicle(this);
   if !IsDefined(vehicle) || !vehicle.IsPlayerDriver() {
-    MouseDrive_Feed(null, 0, 0.0, 0, 1.0, 1.0);
+    MouseDrive_Feed(null, 0, 0.0, 0, 1.0);
     this.mouseDriveSteering = false;
     this.MouseDriveSchedule(0.25);
     return;
@@ -102,12 +78,8 @@ public final func MouseDriveUpdate() -> Void {
     if state == EnumInt(gamePSMVehicle.Driving) {
       flags += 1;
     }
-    flags += 2;
   }
-  if settings.mouseDriveSmoothKeys {
-    flags += 4;
-  }
-  let steering: Bool = MouseDrive_Feed(vehicle, flags, vehicle.GetCurrentSpeed(), EnumInt(settings.mouseDriveKey), settings.mouseDriveSensitivity, settings.mouseDriveCalm) % 2 == 1;
+  let steering: Bool = MouseDrive_Feed(vehicle, flags, vehicle.GetCurrentSpeed(), EnumInt(settings.mouseDriveKey), this.MouseDriveSensitivity()) % 2 == 1;
   if steering && !this.mouseDriveSteering && settings.mouseDriveCamera {
     if Equals(vehicle.GetCameraManager().GetActivePerspective(), vehicleCameraPerspective.FPP) {
       this.QueueEvent(new vehicleCameraResetEvent());
@@ -117,6 +89,13 @@ public final func MouseDriveUpdate() -> Void {
   }
   this.mouseDriveSteering = steering;
   this.MouseDriveSchedule(0.05);
+}
+
+// The game's own slider: Settings, Controls, Steering Sensitivity. 0..1
+@addMethod(PlayerPuppet)
+private final func MouseDriveSensitivity() -> Float {
+  let setting: ref<ConfigVarFloat> = GameInstance.GetSettingsSystem(this.GetGame()).GetVar(n"/controls/vehicle", n"SteeringSensitivity") as ConfigVarFloat;
+  return IsDefined(setting) ? setting.GetValue() / 100.0 : 1.0;
 }
 
 // Nothing else wants the mouse or the wheel: no menu, no list open, no auto-drive, no scene.
