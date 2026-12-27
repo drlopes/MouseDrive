@@ -1,4 +1,4 @@
-// MouseDrive 0.4 - RED4ext plugin for Cyberpunk 2077 2.5 (3.0.88.46235)
+// MouseDrive 0.5 - RED4ext plugin for Cyberpunk 2077 2.5 (3.0.88.46235)
 //
 // While a key is held, the player's vehicle goes where the camera looks. The scripts say when that is
 // allowed (MouseDrive_Feed, every frame); if they stop saying so, everything goes
@@ -25,7 +25,7 @@
 namespace {
 constexpr uint32_t kUpdateInput = 501486464u; // vehicle::BaseObject::UpdateVehicleCameraInput
 namespace veh  { constexpr size_t accel = 0x264, decel = 0x268, forward = 0x270, turn = 0x278, mouseX = 0x28C, physics = 0x2D0, state = 0x5F0; }
-namespace phys { constexpr size_t ownerA = 0x60, ownerB = 0x108, wheelbase = 0xE4, angle = 0xF4, eased = 0xF8, wheels = 0x5D0, lock = 0xC50, addRate = 0xC54, subRate = 0xC58, squared = 0xC5C; }
+namespace phys { constexpr size_t ownerA = 0x60, ownerB = 0x108, wheelbase = 0xE4, angle = 0xF4, eased = 0xF8, wheels = 0x5D0, lock = 0xC50, addRate = 0xC54, subRate = 0xC58, squared = 0xC5C, bikeLean = 0xE28, bikePid = 0xE04, bikeTilt = 0xE58; }
 
 enum : int { kMouse = 1 };
 
@@ -54,11 +54,12 @@ bool Plausible(float v, float lo, float hi) { return (v == 0 || std::isnormal(v)
 // steers, the two rates that slow it down are raised on the player's car, so the wheels follow at
 // once. Everything else stays the game's: the car's lock and how it shrinks with speed.
 
-constexpr float kRate = 1000000.0f;
-struct Car { void* vehicle; char* physics; bool four, patched; float add, sub, base; } car{};
+constexpr float kRate = 1000000.0f, kBikeRate = 1000.0f; // deg/s; a bike's front wheel still swings, just quickly
+struct Car { void* vehicle; char* physics; bool four, bike, patched; float add, sub, base, rate; } car{};
 Camera camera[2]{}; // first person, third person
 Limits limits{};
 Slip slip{};
+Bike bike{};
 float sent, shape = 1;
 
 bool Owned(void* vehicle, char*& p)
@@ -73,8 +74,8 @@ void Restore(void* vehicle)
     if (!car.patched) return;
     char* p;
     if (vehicle == car.vehicle && Owned(vehicle, p) && p == car.physics) { // only our own values, only on the same car
-        if (Get<float>(p, phys::addRate) == kRate) Set(p, phys::addRate, car.add);
-        if (Get<float>(p, phys::subRate) == kRate) Set(p, phys::subRate, car.sub);
+        if (Get<float>(p, phys::addRate) == car.rate) Set(p, phys::addRate, car.add);
+        if (Get<float>(p, phys::subRate) == car.rate) Set(p, phys::subRate, car.sub);
     }
     car.patched = false;
 }
@@ -83,7 +84,7 @@ void Look(void* vehicle)
 {
     char* p; char b[0x40]; uint32_t wheels = 0;
     car = {}; car.vehicle = vehicle;
-    sent = 0; shape = 1; limits = {}; slip = {};
+    sent = 0; shape = 1; limits = {}; slip = {}; bike = {};
     if (!Owned(vehicle, p) || !Read(p + phys::wheels, &wheels, 4) || !Read(p + phys::lock, b, sizeof b)) {
         Log("vehicle %p: physics not recognized, sending plain input", vehicle);
         return;
@@ -94,16 +95,21 @@ void Look(void* vehicle)
     float base = Get<float>(p, phys::wheelbase);
     limits = {f(0xC60), f(0xC64), f(0xC68), f(0xC70), f(0xC78)};
     car.base = base >= 1.5f && base <= 8 ? base : 2.7f;
-    car.four = wheels == 4 && lock >= 5 && lock <= 120 && add > 0 && add < 100000 && sub > 0 && sub < 100000 && Get<uint8_t>(b, phys::squared - phys::lock) <= 1;
-    Log("vehicle %p: %u wheels, lock %.1f deg, turn rates %.0f/%.0f, squared %d, curves %d, wheelbase %.2f%s", vehicle, wheels, lock, add, sub, Get<uint8_t>(b, phys::squared - phys::lock), Get<uint8_t>(vehicle, 0xA41), base, car.four ? "" : " -> plain input");
+    bool sane = lock >= 5 && lock <= 120 && add > 0 && add < 100000 && sub > 0 && sub < 100000 && Get<uint8_t>(b, phys::squared - phys::lock) <= 1;
+    car.four = sane && wheels == 4; car.bike = sane && wheels == 2;
+    car.rate = car.four ? kRate : kBikeRate;
+    Log("vehicle %p: %u wheels, lock %.1f deg, turn rates %.0f/%.0f, squared %d, curves %d, wheelbase %.2f%s", vehicle, wheels, lock, add, sub, Get<uint8_t>(b, phys::squared - phys::lock), Get<uint8_t>(vehicle, 0xA41), base, car.four ? "" : car.bike ? " -> motorcycle" : " -> plain input");
     Log("  the game's own limits: from %.1f m/s, x%.2f at %.1f m/s, x%.2f at %.1f m/s", f(0xC60), f(0xC70), f(0xC64), f(0xC78), f(0xC68));
+    float t[7], pid[3];
+    if (car.bike && Read(p + phys::bikePid, pid, sizeof pid) && Read(p + phys::bikeTilt, t, sizeof t)) Log("  lean: control %.3f/%.3f/%.3f, speeds %.1f/%.1f/%.1f, at most %.1f deg", pid[0], pid[1], pid[2], t[0], t[1], t[2], t[3]);
 }
 
 void Undelay()
 {
-    if (!car.four || car.patched) return;
+    if (!(car.four || car.bike) || car.patched) return;
     car.add = Get<float>(car.physics, phys::addRate); car.sub = Get<float>(car.physics, phys::subRate);
-    Set(car.physics, phys::addRate, kRate); Set(car.physics, phys::subRate, kRate);
+    if (car.bike && (car.add >= car.rate || car.sub >= car.rate)) return; // already quicker
+    Set(car.physics, phys::addRate, car.rate); Set(car.physics, phys::subRate, car.rate);
     car.patched = true;
 }
 
@@ -164,7 +170,7 @@ void Tick(void* v)
     wasDown = down;
 
     char* p;
-    if (car.four && (!Owned(v, p) || p != car.physics)) { car.patched = false; Look(v); }
+    if ((car.four || car.bike) && (!Owned(v, p) || p != car.physics)) { car.patched = false; Look(v); }
     status = held ? 1 : 0;
 
     float look = side * feed.look.load(), heading = side * feed.heading.load(), speed = feed.speed.load(), carTurn = 0, lookTurn = 0;
@@ -181,7 +187,7 @@ void Tick(void* v)
     // A sign of life every 10 s, so a log always shows which part is missing.
     static float quiet, seen; static unsigned ticks, news0, lines; static bool pressed;
     quiet += dt; ticks++; seen += fabsf(mouse); pressed |= down;
-    if (quiet > 10 && lines < 60) { Log("%.0f updates/s from the scripts, %.0f/s from the game; speed %.1f m/s, may steer %d, button %s, mouse %.1f, slip %.1f deg/g, camera %d %s", (count - news0) / quiet, ticks / quiet, speed, flags, pressed ? "used" : "not used", seen, slip.slip, feed.view.load(), camera[feed.view.load() ? 1 : 0].known ? "measured" : "not measured"); quiet = seen = 0; ticks = 0; news0 = count; pressed = false; lines++; }
+    if (quiet > 10 && lines < 60) { Log("%.0f updates/s from the scripts, %.0f/s from the game; speed %.1f m/s, may steer %d, button %s, mouse %.1f, slip %.1f deg/g, bike %.2f, camera %d %s", (count - news0) / quiet, ticks / quiet, speed, flags, pressed ? "used" : "not used", seen, slip.slip, bike.strength, feed.view.load(), camera[feed.view.load() ? 1 : 0].known ? "measured" : "not measured"); quiet = seen = 0; ticks = 0; news0 = count; pressed = false; lines++; }
 
     if (car.four && !sideKnown && speed > 4 && !cut) {
         float wheels = -Get<float>(car.physics, phys::angle);
@@ -190,6 +196,7 @@ void Tick(void* v)
     }
 
     if (car.four && news && haveLast && !cut) slip_learn(&slip, sampleTime, -Get<float>(car.physics, phys::angle), yawRate, speed, car.base);
+    if (car.bike && news && haveLast && !cut) bike_learn(&bike, sampleTime, turn != 0 ? turn : sent, yawRate, speed);
 
     Camera& view = camera[feed.view.load() ? 1 : 0];
     bool was = view.known, hold = held && view.known;
@@ -203,7 +210,7 @@ void Tick(void* v)
 
     float angle = 0, out;
     if (car.four) { angle = look_steer(look, heading, yawRate, speed, car.base, slip.slip > 0 ? slip.slip : 10, feed.sens.load()); out = InputFor(angle, speed); }
-    else out = lk_clamp(lk_wrap(lk_wrap(look - heading) - yawRate * 0.3f) / 25 * feed.sens.load(), -1, 1); // bikes lean: no wheel angle to aim for
+    else out = bike_steer(look, heading, yawRate, speed, bike.strength, feed.sens.load());
     Undelay();
     Set(v, veh::turn, sent = out);
 
@@ -211,8 +218,8 @@ void Tick(void* v)
     static float since; static FILE* csv; since += dt;
     if (since > 0.05f && rows < 40000) {
         since = 0;
-        if (!csv) { wchar_t f[1200]; _snwprintf(f, 1199, L"%ls\\drive-log.csv", folder); csv = _wfopen(f, L"w"); if (csv) fputs("ms,view,speed,mouse,look,heading,yaw_rate,wanted_deg,angle_deg,sent,camera_known,slip\n", csv); }
-        if (csv) { fprintf(csv, "%llu,%d,%.1f,%.3f,%.2f,%.2f,%.1f,%.2f,%.2f,%.3f,%d,%.1f\n", (unsigned long long)GetTickCount64(), feed.view.load(), speed, mouse, look, heading, yawRate, angle, car.four ? -Get<float>(car.physics, phys::angle) : 0.f, out, view.known, slip.slip); if (++rows % 40 == 0) fflush(csv); }
+        if (!csv) { wchar_t f[1200]; _snwprintf(f, 1199, L"%ls\\drive-log.csv", folder); csv = _wfopen(f, L"w"); if (csv) fputs("ms,view,speed,mouse,look,heading,yaw_rate,wanted_deg,angle_deg,sent,camera_known,slip,bike,lean_deg\n", csv); }
+        if (csv) { fprintf(csv, "%llu,%d,%.1f,%.3f,%.2f,%.2f,%.1f,%.2f,%.2f,%.3f,%d,%.1f,%.2f,%.1f\n", (unsigned long long)GetTickCount64(), feed.view.load(), speed, mouse, look, heading, yawRate, angle, car.four || car.bike ? -Get<float>(car.physics, phys::angle) : 0.f, out, view.known, slip.slip, bike.strength, car.bike ? Get<float>(car.physics, phys::bikeLean) * DEG : 0.f); if (++rows % 40 == 0) fflush(csv); }
     }
 }
 
@@ -261,7 +268,7 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle handle, RED4ex
     LARGE_INTEGER q; QueryPerformanceFrequency(&q); freq = q.QuadPart;
     GetModuleFileNameW((HMODULE)handle, folder, 1023); if (wchar_t* s = wcsrchr(folder, L'\\')) *s = 0;
     wchar_t f[1200]; _snwprintf(f, 1199, L"%ls\\MouseDrive.log", folder); logFile = _wfopen(f, L"w");
-    Log("MouseDrive 0.4");
+    Log("MouseDrive 0.5");
 
     LoadCameras();
     auto* rtti = RED4ext::CRTTISystem::Get();
@@ -277,7 +284,7 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle handle, RED4ex
 RED4EXT_C_EXPORT void RED4EXT_CALL Query(RED4ext::v1::PluginInfo* info)
 {
     info->name = L"MouseDrive"; info->author = L"Daniel";
-    info->version = RED4EXT_V1_SEMVER(0, 4, 0);
+    info->version = RED4EXT_V1_SEMVER(0, 5, 0);
     info->runtime = RED4EXT_V1_FILEVER(3, 0, 88, 46235); // the memory layout is known for this one only
     info->sdk = RED4EXT_V1_SDK_VERSION_CURRENT;
 }

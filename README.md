@@ -40,6 +40,12 @@ This writes `dist/MouseDrive-<version>.zip`, ready to install with Vortex.
 
 Lower `TURN_TIME` is sharper. Too low and the car weaves at speed.
 
+Motorcycles use `bike_steer`, with `BIKE_TIME` and `BIKE_PREDICT`. `sim/bike.c` is the model they were tuned on. The steering input answers almost in proportion there (about 45 degrees per second at full steering), so no wheel angle is needed. The game leans the bike by itself:
+
+- Target lean = input curve x speed curve x the bike's maximum lean, straight from the steering input.
+- Roll speed = a PID on the lean error x the bike's tilt speed.
+- Both are in the bike's physics object: the PID gains at `+0xE04`, the tilt speeds at `+0xE58` and the current lean at `+0xE28`. The mod only reads them, for the log.
+
 ## Good to know
 
 - The mod writes `MouseDrive.log`, `drive-log.csv` and `camera.txt` to `red4ext/plugins/MouseDrive`. The CSV is a recording of the drive, useful for tuning.
@@ -49,9 +55,9 @@ Lower `TURN_TIME` is sharper. Too low and the car weaves at speed.
 
 ## Status
 
-- **Cars:** 0.4 is waiting for its first drive in the real game.
-- **Motorcycles:** a simpler version of the steering, not tuned yet.
-- **First person:** the camera still has to be measured in the real game.
+- **Cars:** done. Tested in the game with 0.4.
+- **Motorcycles:** steered properly since 0.5, tuned on a recorded ride. Waiting for its first ride in the real game.
+- **First person:** the camera has been measured in the real game, but the feel hasn't been judged yet.
 
 ## New version
 
