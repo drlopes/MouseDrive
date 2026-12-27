@@ -1,4 +1,4 @@
-// MouseDrive 0.3.1 - RED4ext plugin for Cyberpunk 2077 2.5 (3.0.88.46235)
+// MouseDrive 0.4 - RED4ext plugin for Cyberpunk 2077 2.5 (3.0.88.46235)
 //
 // While a key is held, the player's vehicle goes where the camera looks. The scripts say when that is
 // allowed (MouseDrive_Feed, every frame); if they stop saying so, everything goes
@@ -58,6 +58,7 @@ constexpr float kRate = 1000000.0f;
 struct Car { void* vehicle; char* physics; bool four, patched; float add, sub, base; } car{};
 Camera camera[2]{}; // first person, third person
 Limits limits{};
+Slip slip{};
 float sent, shape = 1;
 
 bool Owned(void* vehicle, char*& p)
@@ -82,7 +83,7 @@ void Look(void* vehicle)
 {
     char* p; char b[0x40]; uint32_t wheels = 0;
     car = {}; car.vehicle = vehicle;
-    sent = 0; shape = 1; limits = {};
+    sent = 0; shape = 1; limits = {}; slip = {};
     if (!Owned(vehicle, p) || !Read(p + phys::wheels, &wheels, 4) || !Read(p + phys::lock, b, sizeof b)) {
         Log("vehicle %p: physics not recognized, sending plain input", vehicle);
         return;
@@ -174,18 +175,21 @@ void Tick(void* v)
     bool cut = fabsf(lookTurn) > 25 || fabsf(carTurn) > 25;
     if (!haveLast || cut) yawRate = 0;
     else if (news) yawRate += (carTurn / sinceSample - yawRate) * (1 - expf(-sinceSample / 0.03f));
+    float sampleTime = sinceSample;
     if (news) { lastLook = look; lastCar = heading; sinceSample = 0; haveLast = fresh; }
 
     // A sign of life every 10 s, so a log always shows which part is missing.
     static float quiet, seen; static unsigned ticks, news0, lines; static bool pressed;
     quiet += dt; ticks++; seen += fabsf(mouse); pressed |= down;
-    if (quiet > 10 && lines < 60) { Log("%.0f updates/s from the scripts, %.0f/s from the game; speed %.1f m/s, may steer %d, button %s, mouse %.1f, camera %d %s", (count - news0) / quiet, ticks / quiet, speed, flags, pressed ? "used" : "not used", seen, feed.view.load(), camera[feed.view.load() ? 1 : 0].known ? "measured" : "not measured"); quiet = seen = 0; ticks = 0; news0 = count; pressed = false; lines++; }
+    if (quiet > 10 && lines < 60) { Log("%.0f updates/s from the scripts, %.0f/s from the game; speed %.1f m/s, may steer %d, button %s, mouse %.1f, slip %.1f deg/g, camera %d %s", (count - news0) / quiet, ticks / quiet, speed, flags, pressed ? "used" : "not used", seen, slip.slip, feed.view.load(), camera[feed.view.load() ? 1 : 0].known ? "measured" : "not measured"); quiet = seen = 0; ticks = 0; news0 = count; pressed = false; lines++; }
 
     if (car.four && !sideKnown && speed > 4 && !cut) {
         float wheels = -Get<float>(car.physics, phys::angle);
         if (fabsf(wheels) > 1.5f) agree += wheels > 0 ? carTurn : -carTurn;
         if (fabsf(agree) > 25) { sideKnown = true; Log("directions %s", agree > 0 ? "agree with the wheels" : "are mirrored, corrected"); if (agree < 0) { side = -side; haveLast = false; camera[0] = camera[1] = {}; } }
     }
+
+    if (car.four && news && haveLast && !cut) slip_learn(&slip, sampleTime, -Get<float>(car.physics, phys::angle), yawRate, speed, car.base);
 
     Camera& view = camera[feed.view.load() ? 1 : 0];
     bool was = view.known, hold = held && view.known;
@@ -198,7 +202,7 @@ void Tick(void* v)
     if (hold && !cut) Set(v, veh::mouseX, mouse + camera_hold(&view, carTurn)); // the view stays where the player put it
 
     float angle = 0, out;
-    if (car.four) { angle = look_steer(look, heading, yawRate, speed, car.base, feed.sens.load()); out = InputFor(angle, speed); }
+    if (car.four) { angle = look_steer(look, heading, yawRate, speed, car.base, slip.slip > 0 ? slip.slip : 10, feed.sens.load()); out = InputFor(angle, speed); }
     else out = lk_clamp(lk_wrap(lk_wrap(look - heading) - yawRate * 0.3f) / 25 * feed.sens.load(), -1, 1); // bikes lean: no wheel angle to aim for
     Undelay();
     Set(v, veh::turn, sent = out);
@@ -207,8 +211,8 @@ void Tick(void* v)
     static float since; static FILE* csv; since += dt;
     if (since > 0.05f && rows < 40000) {
         since = 0;
-        if (!csv) { wchar_t f[1200]; _snwprintf(f, 1199, L"%ls\\drive-log.csv", folder); csv = _wfopen(f, L"w"); if (csv) fputs("ms,view,speed,mouse,look,heading,yaw_rate,wanted_deg,angle_deg,sent,camera_known\n", csv); }
-        if (csv) { fprintf(csv, "%llu,%d,%.1f,%.3f,%.2f,%.2f,%.1f,%.2f,%.2f,%.3f,%d\n", (unsigned long long)GetTickCount64(), feed.view.load(), speed, mouse, look, heading, yawRate, angle, car.four ? -Get<float>(car.physics, phys::angle) : 0.f, out, view.known); if (++rows % 40 == 0) fflush(csv); }
+        if (!csv) { wchar_t f[1200]; _snwprintf(f, 1199, L"%ls\\drive-log.csv", folder); csv = _wfopen(f, L"w"); if (csv) fputs("ms,view,speed,mouse,look,heading,yaw_rate,wanted_deg,angle_deg,sent,camera_known,slip\n", csv); }
+        if (csv) { fprintf(csv, "%llu,%d,%.1f,%.3f,%.2f,%.2f,%.1f,%.2f,%.2f,%.3f,%d,%.1f\n", (unsigned long long)GetTickCount64(), feed.view.load(), speed, mouse, look, heading, yawRate, angle, car.four ? -Get<float>(car.physics, phys::angle) : 0.f, out, view.known, slip.slip); if (++rows % 40 == 0) fflush(csv); }
     }
 }
 
@@ -257,7 +261,7 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle handle, RED4ex
     LARGE_INTEGER q; QueryPerformanceFrequency(&q); freq = q.QuadPart;
     GetModuleFileNameW((HMODULE)handle, folder, 1023); if (wchar_t* s = wcsrchr(folder, L'\\')) *s = 0;
     wchar_t f[1200]; _snwprintf(f, 1199, L"%ls\\MouseDrive.log", folder); logFile = _wfopen(f, L"w");
-    Log("MouseDrive 0.3.1");
+    Log("MouseDrive 0.4");
 
     LoadCameras();
     auto* rtti = RED4ext::CRTTISystem::Get();
@@ -273,7 +277,7 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle handle, RED4ex
 RED4EXT_C_EXPORT void RED4EXT_CALL Query(RED4ext::v1::PluginInfo* info)
 {
     info->name = L"MouseDrive"; info->author = L"Daniel";
-    info->version = RED4EXT_V1_SEMVER(0, 3, 1);
+    info->version = RED4EXT_V1_SEMVER(0, 4, 0);
     info->runtime = RED4EXT_V1_FILEVER(3, 0, 88, 46235); // the memory layout is known for this one only
     info->sdk = RED4EXT_V1_SDK_VERSION_CURRENT;
 }

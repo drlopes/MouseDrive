@@ -1,8 +1,10 @@
 /* MouseDrive - look-steering: the car goes where the camera looks.
  *
- * Steering follows pure pursuit (Coulter 1992): the front wheels are set to the arc that leads
- * from the car to a point in the wanted direction, further ahead the faster the car goes. It works
- * from where the car is about to point, so it comes out of a turn in time instead of weaving.
+ * The car is asked to turn at a rate that closes the gap in TURN_TIME, and the front wheels are set
+ * to what that takes: the angle for the curve itself plus what the car loses to the sideways force
+ * (the understeer formula, wheel = base / radius + slip * g). Cars in this game lose a lot, so `slip`
+ * is measured while driving. It works from where the car is about to point, so it comes out of a turn
+ * in time instead of weaving.
  * Angles are degrees, right positive. Nothing in here knows about the game. */
 #ifndef LOOK_H
 #define LOOK_H
@@ -10,22 +12,35 @@
 #include <string.h>
 
 #define DEG 57.29578f
-#define AHEAD_TIME 0.30f  /* s: the point is this far ahead... */
-#define AHEAD_MIN 2.5f    /* m: ...but at least this far */
-#define PREDICT 0.18f     /* s: where the car will point */
+#ifndef TURN_TIME
+#define TURN_TIME 0.12f /* s */
+#define PREDICT 0.10f   /* s: where the car will point */
+#endif
 
 static float lk_clamp(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 static float lk_wrap(float a) { a = fmodf(a, 360); return a > 180 ? a - 360 : a < -180 ? a + 360 : a; }
 
 /* Front wheel angle to go from heading `car` to `look`. sensitivity 0..1: the game's own slider. */
-static float look_steer(float look, float car, float yaw_rate, float speed, float wheelbase, float sensitivity)
+static float look_steer(float look, float car, float yaw_rate, float speed, float wheelbase, float slip, float sensitivity)
 {
-    float error = lk_wrap(look - car), a = lk_wrap(error - yaw_rate * PREDICT);
-    float ahead = speed * AHEAD_TIME, bend;
+    float error = lk_wrap(look - car), a = error - yaw_rate * PREDICT, v = speed < 2 ? 2 : speed, rate;
     if (fabsf(error) > 90) a = error; /* turning around: keep the direction */
-    if (ahead < AHEAD_MIN) ahead = AHEAD_MIN;
-    bend = 2 * (fabsf(a) >= 90 ? (a > 0 ? 1.0f : -1.0f) : sinf(a / DEG)) / ahead;
-    return atanf(wheelbase * bend * sensitivity) * DEG;
+    rate = a / TURN_TIME * sensitivity / DEG;
+    return atanf(wheelbase * rate / v) * DEG + slip * rate * v / 9.8f;
+}
+
+/* Degrees of front wheel a car loses per g of sideways force. */
+typedef struct { double aa, ad; float wheel, slip; } Slip;
+static void slip_learn(Slip *s, float dt, float wheel, float yaw_rate, float speed, float wheelbase)
+{
+    float r = yaw_rate / DEG, g = r * speed / 9.8f, lost;
+    if (s->slip <= 0) { s->slip = 10; s->aa = 2; s->ad = 20; }
+    s->wheel += (wheel - s->wheel) * (1 - expf(-dt / 0.1f)); /* the car follows its wheels this much later */
+    if (speed < 8 || fabsf(g) < 0.15f || fabsf(g) > 1.6f || g * s->wheel <= 0) return; /* steady cornering only, no slides or hits */
+    lost = s->wheel - atanf(wheelbase * r / speed) * DEG;
+    if (lost * g < 0) return; /* sliding */
+    s->aa = s->aa * (1 - dt / 20) + fabsf(g) * dt; s->ad = s->ad * (1 - dt / 20) + fabsf(lost) * dt;
+    s->slip = lk_clamp((float)(s->ad / s->aa), 2, 16);
 }
 
 /* The game's own cut of the steering with speed (its turn update at 0x61F538). */
