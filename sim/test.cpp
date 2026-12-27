@@ -1,48 +1,53 @@
-// Drives the real plugin code with a made-up car.
+// Drives the real plugin code with a made-up car and camera.
 #include <cstdint>
 #include <windows.h>
-static bool T_down; static uint64_t T_ms = 1000000;
+static bool T_down; static uint64_t T_ms = 1000000; static int64_t T_q = 1;
 #define GetAsyncKeyState(k) (T_down ? (SHORT)0x8000 : 0)
 #define GetForegroundWindow() T_win()
 static HWND T_win() { return 0; }
 #define GetWindowThreadProcessId(a, p) (*(p) = GetCurrentProcessId())
 #define GetTickCount64() T_ms
+#define QueryPerformanceCounter(q) ((q)->QuadPart = T_q)
 #include "../src/plugin.cpp"
-static float T_sens = 1; static int fails; static void ok(bool b, const char* n) { printf("%s  %s\n", b ? "pass" : "FAIL", n); fails += !b; }
-static float gameTurn; static void Orig(void* v) { Set(v, veh::turn, gameTurn); }
-struct Fake { alignas(16) char v[0xD00]{}, p[0x1000]{}; float lock, c0;
-    Fake(float l, float c, uint32_t w) : lock(l), c0(c) { Set(v, veh::physics, (void*)p); Set(p, phys::ownerA, (void*)v); Set(p, phys::ownerB, (void*)v); Set(p, phys::wheels, w); Set(p, phys::lock, l); Set(p, phys::addRate, 100.f); Set(p, phys::subRate, 145.f); Set<uint8_t>(p, phys::squared, 1); }
-    // as in the game's turn update at 0x61F538: mirrored input; normal mode eases it in +0xF8 and squares it, direct mode doesn't touch +0xF8
-    float power = 2; // the game's response curve
-    // the game's turn update at 0x61F538, normal mode and direct mode
-    void physicsStep(float dt) { float n = -Get<float>(v, veh::turn), add = Get<float>(p, phys::addRate), sub = Get<float>(p, phys::subRate);
-        if (Get<uint8_t>(p, phys::squared)) { float u = Get<float>(p, phys::eased), want = (n < 0 ? -1 : 1) * powf(fabsf(n), power), d = want - u; bool back = want * u < 0 || fabsf(want) < fabsf(u);
-            float rate = (back ? sub : add) / lock * (0.1f + 0.9f * powf(fminf(fabsf(d), 1), .8f)) * dt; u += st_clamp(d, -rate, rate); Set(p, phys::eased, u); Set(p, phys::angle, u * c0 * lock); }
-        else { float t = lock * c0 * n, a = Get<float>(p, phys::angle), r = add * dt; Set(p, phys::angle, a + st_clamp(t - a, -r, r)); } }
-    float ang() { return -Get<float>(p, phys::angle); } bool stock() { return Get<float>(p, phys::addRate) == 100 && Get<float>(p, phys::subRate) == 145 && Get<uint8_t>(p, phys::squared) == 1; } };
-static void give(Fake* f, int fl, float sp = 20) { feed.vehicle = f ? f->v : nullptr; feed.flags = fl; feed.speed = sp; feed.sens = T_sens; feed.key = 1; feed.at = T_ms; }
-static UINT WINAPI FakeRaw(HRAWINPUT, UINT, LPVOID d, PUINT, UINT) { RAWINPUT* r = (RAWINPUT*)d; r->header.dwType = RIM_TYPEMOUSE; r->data.mouse.usFlags = 0; return sizeof(RAWINPUT); }
-static int mouse(int dx) { RAWINPUT r{}; r.data.mouse.lLastX = dx; r.data.mouse.lLastY = 7; UINT n = sizeof r; volatile UINT k = OnRaw(0, RID_INPUT, &r, &n, sizeof(RAWINPUTHEADER)); (void)k; return r.data.mouse.lLastX; }
-static void run(Fake& f, int frames, int dx = 0, bool fed = true, int fl = 1) { for (int i = 0; i < frames; i++) { T_ms += 16; if (fed) give(&f, fl); mouse(dx); lastTick = 0; OnUpdate(f.v); f.physicsStep(0.016f); } }
+static int fails; static void ok(bool b, const char* n) { printf("%s  %s\n", b ? "pass" : "FAIL", n); fails += !b; }
+static float keys, hand, T_side = 1; // A/D; mouse input this frame
+static void Orig(void* v) { Set(v, veh::turn, keys); Set(v, veh::mouseX, hand); }
+struct Fake { alignas(16) char v[0xD00]{}, p[0x1000]{}, st[0x200]{}; float speed = 20, psi = 0, rate = 0, look = 0, unit = .05f, ride = 1, lag = 0, base = 2.7f; int view = 1, flags = 1;
+    Fake(uint32_t w = 4, uint8_t sq = 1) { Set(v, veh::physics, (void*)p); Set(v, veh::state, (void*)st); Set(p, phys::ownerA, (void*)v); Set(p, phys::ownerB, (void*)v); Set(p, phys::wheels, w); Set(p, phys::lock, 50.f); Set(p, phys::addRate, 100.f); Set(p, phys::subRate, 140.f); Set(p, phys::squared, sq); Set(p, phys::wheelbase, base);
+        float l[] = {9.36f, 14.4f, 38.9f, .59f, 3, .35f}; size_t at[] = {0xC60, 0xC64, 0xC68, 0xC70, 0xC6C, 0xC78}; for (int i = 0; i < 6; i++) Set(p, at[i], l[i]); }
+    float ang() { return -Get<float>(p, phys::angle); } bool stock() { return Get<float>(p, phys::addRate) == 100 && Get<float>(p, phys::subRate) == 140; }
+    void frame(float dt = 1 / 60.f, bool fed = true) { T_ms += (uint64_t)(dt * 1000); T_q += (int64_t)(dt * 1e7);
+        Set(st, 0xC8, speed); if (fed) { feed.vehicle = v; feed.flags = flags; feed.key = 1; feed.view = view; feed.speed = speed; feed.sens = 1; feed.look = lk_wrap(look * T_side); feed.heading = lk_wrap(psi * T_side); feed.at = T_ms; }
+        OnUpdate(v);
+        // the game: turn update at 0x61F538, a car that takes 0.12 s to follow its wheels, a camera
+        float n = -Get<float>(v, veh::turn), add = Get<float>(p, phys::addRate), sub = Get<float>(p, phys::subRate), lim = look_limit(&limitsOf, fabsf(speed));
+        if (Get<uint8_t>(p, phys::squared)) { float u = Get<float>(p, phys::eased), want = n * fabsf(n), d = want - u; bool back = want * u < 0 || fabsf(want) < fabsf(u); float r = (back ? sub : add) / 50 * (0.1f + 0.9f * powf(fminf(fabsf(d), 1), .8f)) * dt; u += lk_clamp(d, -r, r); Set(p, phys::eased, u); Set(p, phys::angle, u * lim * 50); }
+        else Set(p, phys::angle, n * 50 * .8f);
+        float to = speed * tanf(ang() / DEG) / base * DEG, grip = 1.2f * 9.8f / fmaxf(fabsf(speed), 1) * DEG; rate += (lk_clamp(to, -grip, grip) - rate) * (1 - expf(-dt / .12f)); psi += rate * dt; lag += (unit * Get<float>(v, veh::mouseX) + ride * rate * dt - lag) * .5f; look += lag; }
+    Limits limitsOf{9.36f, 14.4f, 38.9f, .59f, .35f};
+    void run(float s) { for (int i = 0; i < s * 60; i++) frame(); }
+    void turnView(float deg) { for (int i = 0; i < 12; i++) { hand = deg / unit / 12; frame(); } hand = 0; }
+};
+static void learn(Fake& f) { for (int i = 0; i < 60 * 25; i++) { float t = i / 60.f; hand = fmodf(t, 4) < 1 ? 1.5f * sinf(6.283f * fmodf(t, 4)) / fabsf(f.unit) : 0; keys = fmodf(t, 9) > 7 ? 1 : fmodf(t, 9) > 5 ? -1 : 0; f.frame(); } hand = keys = 0; f.run(2); f.look = f.psi; }
 int main()
 {
-    freq = 10000000; original = Orig; rawOriginal = FakeRaw; auto* exe = (char*)GetModuleHandleW(nullptr); auto* nt = (IMAGE_NT_HEADERS*)(exe + ((IMAGE_DOS_HEADER*)exe)->e_lfanew); exeLo = (uintptr_t)exe; exeHi = exeLo + nt->OptionalHeader.SizeOfImage; GetTempPathW(1000, folder);
-    Fake a(35, .7f, 4), b(45, .8f, 4), bike(64, 1, 2), odd(35, 1, 4), lin(50, .6f, 4), curvy(50, .5f, 4); Set(odd.p, phys::ownerB, (void*)0); Set<uint8_t>(lin.p, phys::squared, 0); curvy.power = 1.6f;
-    run(a, 30); ok(a.stock() && Get<float>(a.v, veh::turn) == 0 && mouse(50) == 50, "idle: nothing is touched, the camera gets the mouse");
-    // vanilla reference: a controller held fully right
-    Fake pad(35, .7f, 4); gameTurn = 1; run(pad, 200); float full = pad.ang(); gameTurn = 0; ok(pad.stock(), "controller: vanilla, untouched"); run(pad, 200);
-    T_down = true; run(a, 1); run(a, 1, 200); run(a, 2); printf("      controller full %.1f deg; mouse half %.1f deg, 2 frames later\n", full, a.ang()); ok(fabsf(a.ang() - full / 2) < .3f, "200 counts: half of a controller's full, within 2 frames");
-    run(a, 1, 200); run(a, 2); ok(fabsf(a.ang() - full) < .1f, "400 counts: the same as a controller's full"); run(a, 5, 100); run(a, 1, -200); run(a, 2); ok(fabsf(a.ang() - full / 2) < .3f, "too far, then back: answers at once"); float h = a.ang(); run(a, 120); ok(fabsf(a.ang() - h) < .02f, "hand still for 2 s: stays"); ok(mouse(9) == 0, "the camera doesn't get the mouse"); counts = 0;
-    float worst = 0; for (int i = -20; i <= 20; i++) { run(a, 1, 0); steer.stick = i / 20.f; run(a, 4); worst = fmaxf(worst, fabsf(a.ang() - full * i / 20.f)); } ok(worst < .1f, "even all the way from left to right"); printf("      largest deviation %.3f deg\n", worst);
-    steer.stick = .5f; run(a, 5); T_down = false; run(a, 1); ok(a.stock() && Get<float>(a.v, veh::turn) == 0 && mouse(9) == 9, "released: vanilla at once"); float r0 = a.ang(); run(a, 10); printf("      wheels straighten by themselves: %.1f, %.1f deg 0.16 s later\n", r0, a.ang()); run(a, 200); ok(fabsf(a.ang()) < .05f, "and end straight");
-    T_sens = .5f; T_down = true; run(a, 2); run(a, 1, 200); run(a, 3); ok(fabsf(a.ang() - full / 4) < .3f, "vanilla sensitivity at 50: half as much"); T_sens = 1; T_down = false; run(a, 200);
-    T_down = true; run(curvy, 1); run(curvy, 1, 200); run(curvy, 6); printf("      car with another curve: %.1f of %.1f deg\n", curvy.ang(), 50 * .5f); ok(fabsf(curvy.ang() - 12.5f) < .3f, "car with another response curve: still half"); T_down = false; run(curvy, 100);
-    T_down = true; run(lin, 1); run(lin, 1, 200); run(lin, 3); ok(fabsf(lin.ang() - 15) < .2f, "car without a curve: half"); T_down = false; run(lin, 3); ok(Get<float>(lin.p, phys::addRate) == 100, "back to stock");
-    T_down = true; run(a, 30, 10, true, 0); ok(a.stock() && mouse(9) == 9, "weapon out or list open: the button does nothing"); run(a, 10, 10); ok(mouse(9) == 9, "list closed with the button still down: doesn't grab"); T_down = false; run(a, 2); T_down = true; run(a, 20, 10); ok(mouse(9) == 0, "pressed again: grabs"); run(a, 2, 0, true, 0); ok(a.stock() && mouse(9) == 9, "weapon drawn while steering: lets go");
-    T_down = false; run(a, 2); T_down = true; run(a, 20, 10); run(a, 90, 0, false); ok(a.stock() && mouse(9) == 9, "scripts fall silent: lets go");
-    T_down = false; run(a, 2); T_down = true; run(a, 20, 10); give(&b, 1); OnUpdate(a.v); ok(a.stock(), "changed car while steering: old car back to stock"); T_down = false; run(b, 5);
-    gameTurn = 1; run(b, 60); T_down = true; run(b, 3); ok(fabsf(b.ang()) < .1f, "grab while holding D: the mouse wins"); gameTurn = 0; T_down = false; run(b, 1); ok(fabsf(b.ang()) < .1f && b.stock(), "let go: no pull");
-    T_down = true; run(bike, 1); run(bike, 1, 200); run(bike, 2); ok(Get<float>(bike.v, veh::turn) > .5f && bike.stock(), "motorcycle: steers, physics untouched"); T_down = false; run(bike, 2); T_down = true; run(odd, 1); run(odd, 1, 200); ok(Get<float>(odd.v, veh::turn) > .5f && odd.stock(), "unknown physics: steers, physics untouched");
-    give(nullptr, 0); OnUpdate(odd.v); ok(true, "left the car");
+    freq = 10000000; original = Orig; GetTempPathW(1000, folder); DeleteFileW((std::wstring(folder) + L"\\camera.txt").c_str());
+    Fake a; a.run(1); ok(a.stock() && Get<float>(a.v, veh::turn) == 0, "idle: nothing is touched");
+    learn(a); printf("      camera measured: %.4f (real %.4f), rides %.2f\n", camera[1].per_count, a.unit, camera[1].ride); ok(sideKnown && side == 1, "directions agree"); ok(camera[1].known && camera[1].ride > .9f, "learns the camera from ordinary driving"); ok(a.stock(), "still stock while learning");
+    float speeds[] = {4, 12, 25, 40}; bool good = true, still = true; for (float s : speeds) { a.speed = s; a.look = a.psi; a.run(.5f); T_down = true; a.frame(); float before = a.look; a.turnView(20); float view = a.look; a.run(4); float e = lk_wrap(a.look - a.psi), drift = a.look - view; printf("      %3.0f km/h, look 20 right: car ends %.1f from the view, view moved %.1f by itself\n", s * 3.6f, e, drift); good &= fabsf(e) < 1; still &= fabsf(drift) < 3; T_down = false; a.run(1); } ok(good, "the car ends up facing where you look"); ok(still, "the view stays put while the car turns under it");
+    a.speed = 25; a.look = a.psi; T_down = true; a.frame(); float s0 = a.psi; a.turnView(10); a.run(.8f); a.turnView(-10); a.run(2); ok(fabsf(a.psi - s0) < 4 && fabsf(a.rate) < .5f, "lane change: out and straight again without undoing it"); 
+    a.speed = 8; a.look = a.psi; a.turnView(170); a.run(8); ok(fabsf(lk_wrap(a.look - a.psi)) < 2, "look behind: turns around");
+    a.speed = 20; a.run(1); keys = -1; a.frame(); ok(Get<float>(a.v, veh::turn) == -1 && a.stock(), "A or D pressed: the key wins, vanilla"); keys = 0; a.run(1);
+    a.speed = -5; a.frame(); ok(Get<float>(a.v, veh::turn) == 0 && a.stock(), "backing up: left to A and D"); a.speed = 20; a.run(1);
+    a.turnView(30); T_down = false; a.frame(); ok(a.stock() && Get<float>(a.v, veh::turn) == 0, "released: vanilla at once"); hand = 7; a.frame(); ok(Get<float>(a.v, veh::mouseX) == 7, "released: the camera's input is untouched"); hand = 0;
+    a.flags = 0; T_down = true; a.run(1); ok(a.stock(), "weapon out or list open: the button does nothing"); a.flags = 1; a.run(1); ok(!held, "list closed with the button still down: doesn't grab"); T_down = false; a.run(.1f); T_down = true; a.run(.1f); ok(held, "pressed again: grabs"); a.turnView(20); a.flags = 0; a.frame(); ok(a.stock(), "weapon drawn while steering: lets go"); a.flags = 1; T_down = false; a.run(.1f); T_down = true; a.turnView(20); for (int i = 0; i < 30; i++) a.frame(1 / 60.f, false); ok(a.stock(), "scripts fall silent: lets go");
+    T_down = false; a.run(.1f); T_down = true; a.turnView(20); Fake b; b.look = b.psi = 0; feed.vehicle = b.v; OnUpdate(a.v); ok(a.stock(), "changed car while steering: old car back to stock"); T_down = false; b.run(.2f); T_down = true; b.frame(); b.turnView(20); b.run(4); ok(fabsf(lk_wrap(b.look - b.psi)) < 1, "next car works right away"); T_down = false; b.run(1);
+    Fake lin(4, 0); lin.run(.2f); T_down = true; lin.frame(); lin.turnView(20); lin.run(4); ok(fabsf(lk_wrap(lin.look - lin.psi)) < 1, "car with linear steering"); T_down = false; lin.run(1); ok(lin.stock(), "back to stock");
+    camera[0] = {}; Fake fpp; fpp.view = 0; fpp.unit = -.02f; fpp.run(.2f); learn(fpp); printf("      first person measured: %.4f (real %.4f)\n", camera[0].per_count, fpp.unit); T_down = true; fpp.frame(); fpp.turnView(20); fpp.run(4); ok(fabsf(lk_wrap(fpp.look - fpp.psi)) < 1.5f, "first person, measured separately"); T_down = false; fpp.run(1);
+    Fake st; st.ride = 0; camera[1] = {}; st.run(.2f); learn(st); T_down = true; st.frame(); st.turnView(20); st.run(4); ok(fabsf(lk_wrap(st.look - st.psi)) < 1, "a camera that doesn't ride along works too"); T_down = false; st.run(1);
+    camera[1] = {}; Fake raw; raw.run(.2f); T_down = true; raw.frame(); raw.turnView(20); raw.run(20); printf("      camera never measured, 20 s: %s\n", camera[1].known ? "learned it meanwhile" : "not learned"); T_down = false; raw.run(1); ok(raw.stock(), "unmeasured camera: safe");
+    camera[1] = {}; T_side = -1; side = 1; agree = 0; sideKnown = false; Fake mir; mir.run(.2f); learn(mir); T_down = true; mir.frame(); mir.turnView(20); mir.run(4); ok(side == -1 && fabsf(lk_wrap(mir.look - mir.psi)) < 1, "mirrored directions: noticed and corrected"); T_down = false; mir.run(1); T_side = side = 1;
+    feed.vehicle = nullptr; OnUpdate(raw.v); OnUpdate(mir.v); ok(car.vehicle == nullptr, "left the car");
+    Camera was = camera[1]; bool had = was.known; camera[0] = camera[1] = {}; LoadCameras(); ok(had && camera[1].known && fabsf(camera[1].per_count / was.per_count - 1) < .01f && fabsf(camera[1].ride - was.ride) < .01f && !camera[0].known, "measurements are remembered, exactly the ones it had");
     printf("%d failed\n", fails); return fails;
 }

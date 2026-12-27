@@ -1,8 +1,8 @@
-// MouseDrive 0.2 - RED4ext plugin for Cyberpunk 2077 2.5 (3.0.88.46235)
+// MouseDrive 0.3 - RED4ext plugin for Cyberpunk 2077 2.5 (3.0.88.46235)
 //
-// Steers the player's vehicle with the mouse while a key is held. The scripts say when that is
-// allowed (MouseDrive_Feed, about 20 times a second); if they stop saying so, everything goes
-// back to normal by itself within half a second.
+// While a key is held, the player's vehicle goes where the camera looks. The scripts say when that is
+// allowed (MouseDrive_Feed, every frame); if they stop saying so, everything goes
+// back to normal by itself within a quarter of a second.
 //
 // Hook and memory layout: facts documented by Dryverpunk (Adam Huganir, MIT), Direct Wheel
 // (Grant Perdue, SERG, DesignWithTommy, MIT) and Let There Be Flight (Jack Humbert, MIT).
@@ -20,21 +20,17 @@
 #include <RED4ext/Scripting/Utils.hpp>
 #include <atomic>
 #include <cstdio>
-#include "steer.h"
+#include "look.h"
 
 namespace {
 constexpr uint32_t kUpdateInput = 501486464u; // vehicle::BaseObject::UpdateVehicleCameraInput
-namespace veh  { constexpr size_t accel = 0x264, decel = 0x268, forward = 0x270, turn = 0x278, physics = 0x2D0; }
-namespace phys { constexpr size_t ownerA = 0x60, ownerB = 0x108, angle = 0xF4, eased = 0xF8, wheels = 0x5D0, lock = 0xC50, addRate = 0xC54, subRate = 0xC58, squared = 0xC5C; }
+namespace veh  { constexpr size_t accel = 0x264, decel = 0x268, forward = 0x270, turn = 0x278, mouseX = 0x28C, physics = 0x2D0, state = 0x5F0; }
+namespace phys { constexpr size_t ownerA = 0x60, ownerB = 0x108, wheelbase = 0xE4, angle = 0xF4, eased = 0xF8, wheels = 0x5D0, lock = 0xC50, addRate = 0xC54, subRate = 0xC58, squared = 0xC5C; }
 
 enum : int { kMouse = 1 };
 
-struct Feed { std::atomic<void*> vehicle{}; std::atomic<int> flags{}, key{1}; std::atomic<float> speed{}, sens{1}; std::atomic<uint64_t> at{}; } feed;
-std::atomic<int> counts{0};          // mouse movement not used yet
-std::atomic<bool> grab{false};       // the mouse belongs to the wheel
+struct Feed { std::atomic<void*> vehicle{}; std::atomic<int> flags{}, key{1}, view{}; std::atomic<float> speed{}, sens{1}, look{}, heading{}; std::atomic<uint64_t> at{}; } feed;
 std::atomic<int> status{0};
-std::atomic<unsigned> rawEvents{0};
-uintptr_t exeLo, exeHi;
 FILE* logFile;
 wchar_t folder[1024];
 
@@ -59,8 +55,10 @@ bool Plausible(float v, float lo, float hi) { return (v == 0 || std::isnormal(v)
 // once. Everything else stays the game's: the car's lock and how it shrinks with speed.
 
 constexpr float kRate = 1000000.0f;
-struct Car { void* vehicle; char* physics; bool four, patched; float add, sub; } car{};
-Steer steer{};
+struct Car { void* vehicle; char* physics; bool four, patched; float add, sub, base; } car{};
+Camera camera[2]{}; // first person, third person
+Limits limits{};
+float sent, shape = 1;
 
 bool Owned(void* vehicle, char*& p)
 {
@@ -84,7 +82,7 @@ void Look(void* vehicle)
 {
     char* p; char b[0x40]; uint32_t wheels = 0;
     car = {}; car.vehicle = vehicle;
-    steer = {};
+    sent = 0; shape = 1; limits = {};
     if (!Owned(vehicle, p) || !Read(p + phys::wheels, &wheels, 4) || !Read(p + phys::lock, b, sizeof b)) {
         Log("vehicle %p: physics not recognized, sending plain input", vehicle);
         return;
@@ -92,8 +90,11 @@ void Look(void* vehicle)
     auto f = [&](size_t at) { return Get<float>(b, at - phys::lock); };
     float lock = f(phys::lock), add = f(phys::addRate), sub = f(phys::subRate);
     car.physics = p;
+    float base = Get<float>(p, phys::wheelbase);
+    limits = {f(0xC60), f(0xC64), f(0xC68), f(0xC70), f(0xC78)};
+    car.base = base >= 1.5f && base <= 8 ? base : 2.7f;
     car.four = wheels == 4 && lock >= 5 && lock <= 120 && add > 0 && add < 100000 && sub > 0 && sub < 100000 && Get<uint8_t>(b, phys::squared - phys::lock) <= 1;
-    Log("vehicle %p: %u wheels, lock %.1f deg, turn rates %.0f/%.0f, squared %d, curves %d%s", vehicle, wheels, lock, add, sub, Get<uint8_t>(b, phys::squared - phys::lock), Get<uint8_t>(vehicle, 0xA41), car.four ? "" : " -> plain input");
+    Log("vehicle %p: %u wheels, lock %.1f deg, turn rates %.0f/%.0f, squared %d, curves %d, wheelbase %.2f%s", vehicle, wheels, lock, add, sub, Get<uint8_t>(b, phys::squared - phys::lock), Get<uint8_t>(vehicle, 0xA41), base, car.four ? "" : " -> plain input");
     Log("  the game's own limits: from %.1f m/s, x%.2f at %.1f m/s, x%.2f at %.1f m/s", f(0xC60), f(0xC70), f(0xC64), f(0xC78), f(0xC68));
 }
 
@@ -116,44 +117,91 @@ bool Focused() { DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), 
 using Update_t = void (*)(void*);
 Update_t original;
 uint64_t freq, lastTick; bool held, wasDown; unsigned rows;
+float lastLook, lastCar, yawRate; bool haveLast;
+float side = 1, agree; bool sideKnown; // does a heading grow to the right? Checked against the front wheels
+
+// What a controller would have to send for a front wheel angle, in the game's own response.
+float InputFor(float degrees, float speed)
+{
+    bool squares = Get<uint8_t>(car.physics, phys::squared) == 1;
+    float full = Get<float>(car.physics, phys::lock) * (squares ? look_limit(&limits, fabsf(speed)) : 1);
+    float want = lk_clamp(degrees / (full > 1 ? full : 1), -1, 1);
+    if (!squares) return want;
+    float got = -Get<float>(car.physics, phys::eased); // the game counts left as positive
+    if (car.patched && fabsf(got) > 0.01f && fabsf(sent) > 0.01f && got * sent > 0) shape = lk_clamp(fabsf(sent) / sqrtf(fabsf(got)), 0.5f, 2.0f);
+    float a = lk_clamp(sqrtf(fabsf(want)) * shape, 0, 1);
+    return want < 0 ? -a : a;
+}
+
+void SaveCameras()
+{
+    wchar_t f[1200]; _snwprintf(f, 1199, L"%ls\\camera.txt", folder);
+    if (FILE* o = _wfopen(f, L"w")) { for (auto& c : camera) fprintf(o, "%d %.6g %.4f\n", c.known, c.per_count, c.ride); fclose(o); }
+}
+void LoadCameras()
+{
+    wchar_t f[1200]; _snwprintf(f, 1199, L"%ls\\camera.txt", folder);
+    if (FILE* o = _wfopen(f, L"r")) { for (auto& c : camera) { int k; float g, ride; if (fscanf(o, "%d %f %f", &k, &g, &ride) == 3 && k == 1 && std::isnormal(g) && ride >= 0 && ride <= 1) { c.known = 1; c.per_count = g; c.ride = ride; } } fclose(o); }
+}
 
 void Tick(void* v)
 {
     LARGE_INTEGER q; QueryPerformanceCounter(&q);
-    float dt = lastTick ? float(double(q.QuadPart - lastTick) / freq) : 0.016f;
+    float dt = lastTick ? lk_clamp(float(double(q.QuadPart - lastTick) / freq), 0.0005f, 0.1f) : 0.016f;
     lastTick = q.QuadPart;
-    if (v != car.vehicle) Look(v);
+    if (v != car.vehicle) { Look(v); haveLast = false; }
 
-    float turn = Get<float>(v, veh::turn);
-    if (!Plausible(turn, -1, 1) || !Plausible(Get<float>(v, veh::accel), 0, 1) || !Plausible(Get<float>(v, veh::decel), 0, 1)) return;
+    float turn = Get<float>(v, veh::turn), mouse = Get<float>(v, veh::mouseX);
+    if (!Plausible(turn, -1, 1) || !Plausible(Get<float>(v, veh::accel), 0, 1) || !Plausible(Get<float>(v, veh::decel), 0, 1) || !std::isfinite(mouse)) return;
 
-    bool fresh = GetTickCount64() - feed.at.load() < 500;
+    bool fresh = GetTickCount64() - feed.at.load() < 250;
     int flags = fresh ? feed.flags.load() : 0;
     int vk = KeyCode(feed.key.load());
     bool down = vk && (GetAsyncKeyState(vk) & 0x8000) && Focused();
-    if (down && !wasDown && (flags & kMouse)) { held = true; counts = 0; } // has to be pressed while driving
+    if (down && !wasDown && (flags & kMouse)) held = true; // has to be pressed while driving
     if (!down || !(flags & kMouse)) held = false;
     wasDown = down;
-    grab = held;
 
     char* p;
     if (car.four && (!Owned(v, p) || p != car.physics)) { car.patched = false; Look(v); }
     status = held ? 1 : 0;
 
-    if (!held) { Restore(v); steer.stick = steer.sent = 0; return; } // A, D and controllers: vanilla, untouched
+    float look = side * feed.look.load(), heading = side * feed.heading.load(), speed = feed.speed.load(), exact, carTurn = 0, lookTurn = 0;
+    if (Read((char*)Get<void*>(v, veh::state) + 0xC8, &exact, 4) && std::isfinite(exact) && fabsf(exact) < 200) speed = exact; // signed, m/s
+    if (!fresh) haveLast = false;
+    if (haveLast) { carTurn = lk_wrap(heading - lastCar); lookTurn = lk_wrap(look - lastLook); }
+    bool cut = fabsf(lookTurn) > 25 || fabsf(carTurn) > 25;
+    yawRate = haveLast && !cut ? yawRate + (carTurn / dt - yawRate) * (1 - expf(-dt / 0.03f)) : 0;
+    lastLook = look; lastCar = heading; haveLast = fresh;
 
-    bool squares = car.four ? Get<uint8_t>(car.physics, phys::squared) == 1 : true;
-    float got = car.four ? -Get<float>(car.physics, phys::eased) : 0; // the game counts left as positive
-    float out = steer_step(&steer, float(counts.exchange(0)), feed.sens.load(), squares, car.patched ? got : 0);
+    if (car.four && !sideKnown && speed > 4 && !cut) {
+        float wheels = -Get<float>(car.physics, phys::angle);
+        if (fabsf(wheels) > 1.5f) agree += wheels > 0 ? carTurn : -carTurn;
+        if (fabsf(agree) > 25) { sideKnown = true; Log("directions %s", agree > 0 ? "agree with the wheels" : "are mirrored, corrected"); if (agree < 0) { side = -side; haveLast = false; camera[0] = camera[1] = {}; } }
+    }
+
+    Camera& view = camera[feed.view.load() ? 1 : 0];
+    bool was = view.known, hold = held && view.known;
+    if (fresh && !hold) camera_learn(&view, dt, mouse, lookTurn, carTurn);
+    if (view.known && !was) { Log("camera %d measured: %.5f deg per mouse unit, turns %.0f%% with the car", feed.view.load(), view.per_count, view.ride * 100); SaveCameras(); }
+
+    // A and D always win, and backing up is theirs too.
+    if (!held || turn != 0 || speed < -0.5f) { Restore(v); sent = 0; return; }
+
+    if (hold && !cut) Set(v, veh::mouseX, mouse + camera_hold(&view, carTurn)); // the view stays where the player put it
+
+    float angle = 0, out;
+    if (car.four) { angle = look_steer(look, heading, yawRate, speed, car.base, feed.sens.load()); out = InputFor(angle, speed); }
+    else out = lk_clamp(lk_wrap(lk_wrap(look - heading) - yawRate * 0.3f) / 25 * feed.sens.load(), -1, 1); // bikes lean: no wheel angle to aim for
     Undelay();
-    Set(v, veh::turn, out);
+    Set(v, veh::turn, sent = out);
 
     // A short record of real driving, to compare the feel with.
     static float since; static FILE* csv; since += dt;
     if (since > 0.05f && rows < 40000) {
         since = 0;
-        if (!csv) { wchar_t f[1200]; _snwprintf(f, 1199, L"%ls\\drive-log.csv", folder); csv = _wfopen(f, L"w"); if (csv) fputs("ms,speed,sensitivity,stick,sent,got,angle_deg,keys\n", csv); }
-        if (csv) { fprintf(csv, "%llu,%.1f,%.2f,%.3f,%.3f,%.3f,%.2f,%.2f\n", (unsigned long long)GetTickCount64(), feed.speed.load(), feed.sens.load(), steer.stick, out, got, car.four ? -Get<float>(car.physics, phys::angle) : 0.f, turn); if (++rows % 40 == 0) fflush(csv); }
+        if (!csv) { wchar_t f[1200]; _snwprintf(f, 1199, L"%ls\\drive-log.csv", folder); csv = _wfopen(f, L"w"); if (csv) fputs("ms,view,speed,mouse,look,heading,yaw_rate,wanted_deg,angle_deg,sent,camera_known\n", csv); }
+        if (csv) { fprintf(csv, "%llu,%d,%.1f,%.3f,%.2f,%.2f,%.1f,%.2f,%.2f,%.3f,%d\n", (unsigned long long)GetTickCount64(), feed.view.load(), speed, mouse, look, heading, yawRate, angle, car.four ? -Get<float>(car.physics, phys::angle) : 0.f, out, view.known); if (++rows % 40 == 0) fflush(csv); }
     }
 }
 
@@ -162,53 +210,23 @@ void OnUpdate(void* v)
     original(v);
     if (!v) return;
     if (v == feed.vehicle.load()) Tick(v);
-    else if (v == car.vehicle) { grab = held = false; status = 0; Restore(v); car = {}; steer = {}; }
-}
-
-// ------------------------------------------------------------------------------------- the mouse
-
-using Raw_t = UINT(WINAPI*)(HRAWINPUT, UINT, LPVOID, PUINT, UINT);
-using RawBuf_t = UINT(WINAPI*)(PRAWINPUT, PUINT, UINT);
-Raw_t rawOriginal; RawBuf_t rawBufOriginal;
-
-void Take(RAWINPUT* r)
-{
-    if (r->header.dwType != RIM_TYPEMOUSE || (r->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) return;
-    if (r->data.mouse.lLastX || r->data.mouse.lLastY) rawEvents++;
-    if (!grab) return;
-    counts += r->data.mouse.lLastX;
-    r->data.mouse.lLastX = r->data.mouse.lLastY = 0; // the camera stays behind the car
-}
-bool FromGame(void* a) { return (uintptr_t)a >= exeLo && (uintptr_t)a < exeHi; } // overlays read the mouse too
-
-UINT WINAPI OnRaw(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT head)
-{
-    void* from = __builtin_return_address(0);
-    UINT n = rawOriginal(h, cmd, data, size, head);
-    if (data && cmd == RID_INPUT && n != (UINT)-1 && n >= sizeof(RAWINPUTHEADER) + sizeof(RAWMOUSE) && FromGame(from)) Take((RAWINPUT*)data);
-    return n;
-}
-UINT WINAPI OnRawBuf(PRAWINPUT data, PUINT size, UINT head)
-{
-    void* from = __builtin_return_address(0);
-    UINT n = rawBufOriginal(data, size, head);
-    if (data && n != (UINT)-1 && FromGame(from)) { RAWINPUT* r = data; for (UINT i = 0; i < n; i++) { Take(r); r = (RAWINPUT*)(((uintptr_t)r + r->header.dwSize + 7) & ~(uintptr_t)7); } }
-    return n;
+    else if (v == car.vehicle) { held = false; status = 0; Restore(v); car = {}; haveLast = false; if (camera[0].known || camera[1].known) SaveCameras(); }
 }
 
 // ----------------------------------------------------------------------------------- the scripts
 
 void FeedNative(RED4ext::IScriptable*, RED4ext::CStackFrame* f, int32_t* out, const RED4ext::rtti::IType*)
 {
-    RED4ext::WeakHandle<RED4ext::IScriptable> vehicle; int32_t flags = 0, key = 0; float speed = 0, sens = 1;
+    RED4ext::WeakHandle<RED4ext::IScriptable> vehicle; int32_t flags = 0, key = 0, view = 0; float speed = 0, sens = 1, lx = 0, ly = 1, cx = 0, cy = 1;
     RED4ext::GetParameter(f, &vehicle); RED4ext::GetParameter(f, &flags); RED4ext::GetParameter(f, &speed);
-    RED4ext::GetParameter(f, &key); RED4ext::GetParameter(f, &sens);
+    RED4ext::GetParameter(f, &key); RED4ext::GetParameter(f, &sens); RED4ext::GetParameter(f, &view);
+    RED4ext::GetParameter(f, &lx); RED4ext::GetParameter(f, &ly); RED4ext::GetParameter(f, &cx); RED4ext::GetParameter(f, &cy);
     f->code++;
-    feed.vehicle = vehicle.instance; feed.flags = flags; feed.speed = speed; feed.key = key;
-    feed.sens = st_clamp(sens, 0.01f, 1); feed.at = GetTickCount64();
-    if (!vehicle.instance) { grab = false; status = 0; }
-    static int told; static unsigned calls;
-    if (!told && vehicle.instance && ++calls > 600) { told = 1; Log("mouse movements seen by the game so far: %u", rawEvents.load()); }
+    feed.vehicle = vehicle.instance; feed.flags = flags; feed.speed = speed; feed.key = key; feed.view = view;
+    feed.sens = lk_clamp(sens, 0.01f, 1);
+    feed.look = atan2f(lx, ly) * DEG; feed.heading = atan2f(cx, cy) * DEG; // from north, right positive
+    feed.at = GetTickCount64();
+    if (!vehicle.instance) status = 0;
     if (out) *out = status.load();
 }
 
@@ -219,7 +237,7 @@ void PostRegisterTypes()
     auto* fn = RED4ext::CGlobalFunction::Create<int32_t*>("MouseDrive_Feed", "MouseDrive_Feed", &FeedNative);
     if (!fn) { Log("could not create the script function"); return; }
     bool ok = fn->SetReturnType("Int32");
-    const char* params[][2] = {{"whandle:vehicleBaseObject", "vehicle"}, {"Int32", "flags"}, {"Float", "speed"}, {"Int32", "key"}, {"Float", "sensitivity"}};
+    const char* params[][2] = {{"whandle:vehicleBaseObject", "vehicle"}, {"Int32", "flags"}, {"Float", "speed"}, {"Int32", "key"}, {"Float", "sensitivity"}, {"Int32", "view"}, {"Float", "lookX"}, {"Float", "lookY"}, {"Float", "carX"}, {"Float", "carY"}};
     for (auto& p : params) ok = fn->AddParam(p[0], p[1]) && ok;
     rtti->RegisterFunction(fn);
     Log("script function registered%s", ok ? "" : " WITH PROBLEMS");
@@ -232,28 +250,23 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle handle, RED4ex
     LARGE_INTEGER q; QueryPerformanceFrequency(&q); freq = q.QuadPart;
     GetModuleFileNameW((HMODULE)handle, folder, 1023); if (wchar_t* s = wcsrchr(folder, L'\\')) *s = 0;
     wchar_t f[1200]; _snwprintf(f, 1199, L"%ls\\MouseDrive.log", folder); logFile = _wfopen(f, L"w");
-    Log("MouseDrive 0.2");
+    Log("MouseDrive 0.3");
 
-    auto* exe = (char*)GetModuleHandleW(nullptr); auto* nt = (IMAGE_NT_HEADERS*)(exe + ((IMAGE_DOS_HEADER*)exe)->e_lfanew);
-    exeLo = (uintptr_t)exe; exeHi = exeLo + nt->OptionalHeader.SizeOfImage;
-
+    LoadCameras();
     auto* rtti = RED4ext::CRTTISystem::Get();
     rtti->AddRegisterCallback(RegisterTypes);
     rtti->AddPostRegisterCallback(PostRegisterTypes);
 
     void* target = (void*)RED4ext::UniversalRelocBase::Resolve(kUpdateInput);
     bool a = sdk->hooking->Attach(handle, target, (void*)&OnUpdate, (void**)&original);
-    HMODULE user = GetModuleHandleW(L"user32.dll");
-    bool b = sdk->hooking->Attach(handle, (void*)GetProcAddress(user, "GetRawInputData"), (void*)&OnRaw, (void**)&rawOriginal);
-    bool c = sdk->hooking->Attach(handle, (void*)GetProcAddress(user, "GetRawInputBuffer"), (void*)&OnRawBuf, (void**)&rawBufOriginal);
-    Log("steering hook %s, mouse hooks %s %s", a ? "ok" : "FAILED", b ? "ok" : "FAILED", c ? "ok" : "FAILED");
+    Log("steering hook %s, camera %s", a ? "ok" : "FAILED", camera[0].known || camera[1].known ? "already measured" : "not measured yet: look around while driving");
     return true;
 }
 
 RED4EXT_C_EXPORT void RED4EXT_CALL Query(RED4ext::v1::PluginInfo* info)
 {
     info->name = L"MouseDrive"; info->author = L"Daniel";
-    info->version = RED4EXT_V1_SEMVER(0, 2, 0);
+    info->version = RED4EXT_V1_SEMVER(0, 3, 0);
     info->runtime = RED4EXT_V1_FILEVER(3, 0, 88, 46235); // the memory layout is known for this one only
     info->sdk = RED4EXT_V1_SDK_VERSION_CURRENT;
 }
