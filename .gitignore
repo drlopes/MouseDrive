@@ -1,0 +1,10 @@
+# Built files
+/build/
+/dist/
+*.exe
+*.dll
+
+# Written by the mod while playing
+*.log
+drive-log.csv
+camera.txt

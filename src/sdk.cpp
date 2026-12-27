@@ -1,0 +1,14 @@
+#include <RED4ext/CName-inl.hpp>
+#include <RED4ext/CNamePool-inl.hpp>
+#include <RED4ext/CString-inl.hpp>
+#include <RED4ext/RTTISystem-inl.hpp>
+#include <RED4ext/Relocation-inl.hpp>
+#include <RED4ext/Scripting/CProperty-inl.hpp>
+#include <RED4ext/Scripting/CScriptNativeFunctionMap-inl.hpp>
+#include <RED4ext/Scripting/Functions-inl.hpp>
+#include <RED4ext/Scripting/OpcodeHandlers-inl.hpp>
+#include <RED4ext/Scripting/Stack-inl.hpp>
+#include <RED4ext/Memory/Vault-inl.hpp>
+#include <RED4ext/SharedSpinLock-inl.hpp>
+#include <RED4ext/Api/v1/SemVer-inl.hpp>
+#include <RED4ext/Api/v1/FileVer-inl.hpp>
