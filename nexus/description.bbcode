@@ -1,0 +1,57 @@
+[size=4][b]This mod was made with AI[/b][/size]
+All of the code, and most of the text on this page, was written by Claude, Anthropic's AI model. I came up with the mod, decided how it should work and feel, and tested every version in the game. If you'd rather not use anything made with AI, this mod isn't for you, and that's completely fine.
+
+[line]
+[size=4][b]Your vehicle goes where you look[/b][/size]
+Steering with A and D is all or nothing. MouseDrive lets you steer with the mouse instead: look where you want to go, and your car or motorcycle turns to face it.
+
+[list]
+[*]Works with [b]cars and motorcycles[/b], in [b]third and first person[/b]
+[*]Learns how each vehicle turns while you drive, and steers to match
+[*]Keeps the game's own steering limits, so nothing turns harder than it could before
+[*]A and D still work, and always win over the mouse
+[*]Shows its key in the game's own list, next to Draw Weapon and Switch Camera
+[/list]
+[size=4][b]Two ways to use it[/b][/size]
+[b]Always on[/b] (default): the mouse steers. Hold the free look key to look around. When you let go, the view swings back to the front before steering resumes, so you don't swerve.
+[b]Hold to steer[/b]: the mouse only steers while you hold a key.
+
+With a weapon out, the mouse aims as usual.
+
+[size=4][b]Settings[/b][/size]
+In the game's menu, under Mod Settings > MouseDrive:
+[list]
+[*]Always on, or Hold to steer
+[*]Free look key and steering key (both start on the left mouse button)
+[*]First-person sensitivity, separately for cars (60%) and motorcycles (70%)
+[/list]
+Overall strength follows the game's own Steering Sensitivity slider. First person works a bit like a stick: the further to the side you look, the harder you turn, until you look ahead again. If it feels twitchy with your mouse, lower the sensitivity.
+
+[size=4][b]Requirements[/b][/size]
+[b]Game version 2.5 only (3.0.88.46235). It does not work on 2.51.[/b]
+[list]
+[*][url=https://www.nexusmods.com/cyberpunk2077/mods/2380]RED4ext[/url]
+[*][url=https://www.nexusmods.com/cyberpunk2077/mods/1511]redscript[/url]
+[*][url=https://www.nexusmods.com/cyberpunk2077/mods/7780]Codeware[/url]
+[*][url=https://www.nexusmods.com/cyberpunk2077/mods/4885]Mod Settings[/url]
+[/list]
+Use the versions of these made for 2.5. Tested with RED4ext 1.31.0, redscript 0.5.32, Codeware 1.21.2 and Mod Settings 0.2.28.
+
+[b]Recommended for first person:[/b] [url=https://www.nexusmods.com/cyberpunk2077/mods/2169]No Camera Auto Centering[/url]. Without it, the game turns your view back to the front when the mouse is still, which would straighten you out in the middle of a long curve. MouseDrive was only tested with it installed.
+
+[size=4][b]Install[/b][/size]
+Install the requirements, then install MouseDrive with Vortex, or unpack it into the game's folder.
+To remove it, uninstall it in Vortex, or delete [i]r6/scripts/MouseDrive[/i] and [i]red4ext/plugins/MouseDrive[/i]. It stores nothing in your saves.
+
+[size=4][b]Compatibility[/b][/size]
+[list]
+[*]Don't use it together with another mod that steers vehicles with the mouse.
+[*]Other mods that take over vehicle steering or the vehicle cameras haven't been tested.
+[*]Controllers keep working as usual.
+[/list]
+[size=4][b]Something wrong?[/b][/size]
+Post what happened, your game version, and the file [i]red4ext/plugins/MouseDrive/MouseDrive.log[/i].
+
+[size=4][b]Source and credits[/b][/size]
+The source is on [url=https://github.com/drlopes/MouseDrive]GitHub[/url], under the MIT license.
+Thanks to the projects this one learned from: RED4ext SDK (Octavian Dima), Dryverpunk (Adam Huganir), Direct Wheel (Grant Perdue, SERG, DesignWithTommy) and Let There Be Flight (Jack Humbert), and to psiberx, jac3km4 and DJ_Kovrik for the tools and mods it relies on.

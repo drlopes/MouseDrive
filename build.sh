@@ -20,6 +20,7 @@ $CXX -shared -static -s -Wl,--gc-sections -o build/MouseDrive.dll build/plugin.o
 
 cp -r mod build/package
 cp build/MouseDrive.dll build/package/red4ext/plugins/MouseDrive/
+cp LICENSE build/package/red4ext/plugins/MouseDrive/LICENSE.txt
 rm -f "dist/MouseDrive-$version.zip"
 (cd build/package && zip -qr "../../dist/MouseDrive-$version.zip" r6 red4ext)
 echo "dist/MouseDrive-$version.zip"

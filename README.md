@@ -1,8 +1,10 @@
 # MouseDrive
 
-A Cyberpunk 2077 mod for steering with the mouse. The vehicle goes where you look, and holding a key lets you look around freely. A and D still work as usual.
+> **This mod was made with AI.** All of the code, and most of the text on this page, was written by Claude, Anthropic's AI model. Daniel Lopes came up with the mod, decided how it should work and feel, and tested every version in the game. If you'd rather not use anything made with AI, this mod isn't for you, and that's completely fine.
 
-Working title. Made for game version 2.5.
+A Cyberpunk 2077 mod for steering with the mouse. The vehicle goes where you look, and holding a key lets you look around freely. A and D still work as usual. Works with cars and motorcycles, in third and first person.
+
+**Made for game version 2.5 (3.0.88.46235).** It does not load on 2.51.
 
 ## Requirements
 
@@ -99,21 +101,23 @@ Motorcycles use `bike_steer`, with `BIKE_TIME` and `BIKE_PREDICT`. `sim/bike.c` 
 
 ## Good to know
 
-- The mod writes `MouseDrive.log`, `drive-log.csv` and `view.txt` to `red4ext/plugins/MouseDrive`. The CSV is a recording of the drive, useful for tuning.
+- The mod writes `MouseDrive.log` and `view.txt` to `red4ext/plugins/MouseDrive`. Put an empty `record.txt` there and it also records your driving to `drive-log.csv`, which is what the steering was tuned on.
 - The game never runs a `DelayCallbackNextFrame` requested inside another callback. Use `DelayCallback` there.
 - The wheel angle inside the game is mirrored: left is positive.
 - Field offsets in `plugin.cpp` are for game 2.5 (3.0.88.46235). Check them before supporting another version.
 
 ## Status
 
-- **Cars and motorcycles:** done in third person, tested in the game with 0.5.
-- **First person:** done, tested in the game with 0.6.
-- **Always on and free look:** done, tested in the game with 0.7.
-- **Key hint:** new in 0.8, reworked in 0.9 after its first look in the real game.
+Everything above is tested in the game on 2.5, together with No Camera Auto Centering. Controllers are not affected by the mod.
+
+Ideas for later:
+
+- **Game version 2.51.** The steering fields are documented as unchanged there. The two camera hooks still have to be checked in the 2.51 executable, `2468354322` above all: that patch merged many small functions into others. Mod Settings has to be 0.2.39 or newer on 2.51.
+- **First person that arrives where you look,** like third person does. The view would have to be held still while the vehicle turns under it, which the first-person hook now makes possible.
 
 ## New version
 
-Update the version number in `src/plugin.cpp` (three places) and the two `.reds` files, then commit and tag it (`git tag -a v0.5 -m "MouseDrive 0.5"`).
+Update the version number in `src/plugin.cpp` (three places) and the two `.reds` files, then commit and tag it (`git tag -a v1.1 -m "MouseDrive 1.1"`).
 
 ## License
 

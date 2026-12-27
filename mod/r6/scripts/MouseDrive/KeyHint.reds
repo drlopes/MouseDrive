@@ -1,4 +1,4 @@
-// MouseDrive 0.9 - the row in the game's own list of keys while driving.
+// MouseDrive 1.0 - the row in the game's own list of keys while driving.
 // The game draws the row. It only knows the pictures of its own actions, so the row is made with
 // one of those (left click) and then given the picture of the key chosen in Mod Settings.
 
@@ -156,7 +156,7 @@ public class MouseDriveHint extends IScriptable {
 
   private final func Note(text: String) -> Void {
     this.lines += 1;
-    if this.lines <= 30 {
+    if this.lines <= 5 {
       FTLog("[MouseDrive] key hint: " + text);
     }
   }
