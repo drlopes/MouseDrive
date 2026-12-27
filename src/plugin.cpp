@@ -1,4 +1,4 @@
-// MouseDrive 0.3 - RED4ext plugin for Cyberpunk 2077 2.5 (3.0.88.46235)
+// MouseDrive 0.3.1 - RED4ext plugin for Cyberpunk 2077 2.5 (3.0.88.46235)
 //
 // While a key is held, the player's vehicle goes where the camera looks. The scripts say when that is
 // allowed (MouseDrive_Feed, every frame); if they stop saying so, everything goes
@@ -29,7 +29,7 @@ namespace phys { constexpr size_t ownerA = 0x60, ownerB = 0x108, wheelbase = 0xE
 
 enum : int { kMouse = 1 };
 
-struct Feed { std::atomic<void*> vehicle{}; std::atomic<int> flags{}, key{1}, view{}; std::atomic<float> speed{}, sens{1}, look{}, heading{}; std::atomic<uint64_t> at{}; } feed;
+struct Feed { std::atomic<void*> vehicle{}; std::atomic<int> flags{}, key{1}, view{}; std::atomic<float> speed{}, sens{1}, look{}, heading{}; std::atomic<uint64_t> at{}; std::atomic<unsigned> count{}; } feed;
 std::atomic<int> status{0};
 FILE* logFile;
 wchar_t folder[1024];
@@ -117,7 +117,7 @@ bool Focused() { DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), 
 using Update_t = void (*)(void*);
 Update_t original;
 uint64_t freq, lastTick; bool held, wasDown; unsigned rows;
-float lastLook, lastCar, yawRate; bool haveLast;
+float lastLook, lastCar, yawRate, sinceSample; bool haveLast; unsigned lastCount;
 float side = 1, agree; bool sideKnown; // does a heading grow to the right? Checked against the front wheels
 
 // What a controller would have to send for a front wheel angle, in the game's own response.
@@ -166,13 +166,20 @@ void Tick(void* v)
     if (car.four && (!Owned(v, p) || p != car.physics)) { car.patched = false; Look(v); }
     status = held ? 1 : 0;
 
-    float look = side * feed.look.load(), heading = side * feed.heading.load(), speed = feed.speed.load(), exact, carTurn = 0, lookTurn = 0;
-    if (Read((char*)Get<void*>(v, veh::state) + 0xC8, &exact, 4) && std::isfinite(exact) && fabsf(exact) < 200) speed = exact; // signed, m/s
+    float look = side * feed.look.load(), heading = side * feed.heading.load(), speed = feed.speed.load(), carTurn = 0, lookTurn = 0;
     if (!fresh) haveLast = false;
-    if (haveLast) { carTurn = lk_wrap(heading - lastCar); lookTurn = lk_wrap(look - lastLook); }
+    // The scripts' news may come less often than this runs, so turns are taken between two of them.
+    unsigned count = feed.count.load(); bool news = count != lastCount; lastCount = count; sinceSample += dt;
+    if (haveLast && news) { carTurn = lk_wrap(heading - lastCar); lookTurn = lk_wrap(look - lastLook); }
     bool cut = fabsf(lookTurn) > 25 || fabsf(carTurn) > 25;
-    yawRate = haveLast && !cut ? yawRate + (carTurn / dt - yawRate) * (1 - expf(-dt / 0.03f)) : 0;
-    lastLook = look; lastCar = heading; haveLast = fresh;
+    if (!haveLast || cut) yawRate = 0;
+    else if (news) yawRate += (carTurn / sinceSample - yawRate) * (1 - expf(-sinceSample / 0.03f));
+    if (news) { lastLook = look; lastCar = heading; sinceSample = 0; haveLast = fresh; }
+
+    // A sign of life every 10 s, so a log always shows which part is missing.
+    static float quiet, seen; static unsigned ticks, news0, lines; static bool pressed;
+    quiet += dt; ticks++; seen += fabsf(mouse); pressed |= down;
+    if (quiet > 10 && lines < 60) { Log("%.0f updates/s from the scripts, %.0f/s from the game; speed %.1f m/s, may steer %d, button %s, mouse %.1f, camera %d %s", (count - news0) / quiet, ticks / quiet, speed, flags, pressed ? "used" : "not used", seen, feed.view.load(), camera[feed.view.load() ? 1 : 0].known ? "measured" : "not measured"); quiet = seen = 0; ticks = 0; news0 = count; pressed = false; lines++; }
 
     if (car.four && !sideKnown && speed > 4 && !cut) {
         float wheels = -Get<float>(car.physics, phys::angle);
@@ -225,7 +232,7 @@ void FeedNative(RED4ext::IScriptable*, RED4ext::CStackFrame* f, int32_t* out, co
     feed.vehicle = vehicle.instance; feed.flags = flags; feed.speed = speed; feed.key = key; feed.view = view;
     feed.sens = lk_clamp(sens, 0.01f, 1);
     feed.look = atan2f(lx, ly) * DEG; feed.heading = atan2f(cx, cy) * DEG; // from north, right positive
-    feed.at = GetTickCount64();
+    feed.at = GetTickCount64(); feed.count++;
     if (!vehicle.instance) status = 0;
     if (out) *out = status.load();
 }
@@ -250,7 +257,7 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle handle, RED4ex
     LARGE_INTEGER q; QueryPerformanceFrequency(&q); freq = q.QuadPart;
     GetModuleFileNameW((HMODULE)handle, folder, 1023); if (wchar_t* s = wcsrchr(folder, L'\\')) *s = 0;
     wchar_t f[1200]; _snwprintf(f, 1199, L"%ls\\MouseDrive.log", folder); logFile = _wfopen(f, L"w");
-    Log("MouseDrive 0.3");
+    Log("MouseDrive 0.3.1");
 
     LoadCameras();
     auto* rtti = RED4ext::CRTTISystem::Get();
@@ -266,7 +273,7 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle handle, RED4ex
 RED4EXT_C_EXPORT void RED4EXT_CALL Query(RED4ext::v1::PluginInfo* info)
 {
     info->name = L"MouseDrive"; info->author = L"Daniel";
-    info->version = RED4EXT_V1_SEMVER(0, 3, 0);
+    info->version = RED4EXT_V1_SEMVER(0, 3, 1);
     info->runtime = RED4EXT_V1_FILEVER(3, 0, 88, 46235); // the memory layout is known for this one only
     info->sdk = RED4EXT_V1_SDK_VERSION_CURRENT;
 }

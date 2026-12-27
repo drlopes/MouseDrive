@@ -1,4 +1,4 @@
-// MouseDrive 0.3 - tells the plugin where the camera looks and when it may steer.
+// MouseDrive 0.3.1 - tells the plugin where the camera looks and when it may steer.
 // The steering itself is in red4ext/plugins/MouseDrive/MouseDrive.dll.
 
 // flags: 1 = the mouse may steer
@@ -45,16 +45,12 @@ protected cb func OnGameAttached() -> Bool {
   return result;
 }
 
-// 0 = next frame
+// Never DelayCallbackNextFrame: asked for inside another one's call, the game doesn't run it.
 @addMethod(PlayerPuppet)
 private final func MouseDriveSchedule(delay: Float) -> Void {
   let tick: ref<MouseDriveTick> = new MouseDriveTick();
   tick.player = this;
-  if delay > 0.0 {
-    GameInstance.GetDelaySystem(this.GetGame()).DelayCallback(tick, delay, false);
-  } else {
-    GameInstance.GetDelaySystem(this.GetGame()).DelayCallbackNextFrame(tick);
-  }
+  GameInstance.GetDelaySystem(this.GetGame()).DelayCallback(tick, delay, false);
 }
 
 @addMethod(PlayerPuppet)
@@ -73,8 +69,10 @@ public final func MouseDriveUpdate() -> Void {
   let look: Vector4 = GameInstance.GetCameraSystem(this.GetGame()).GetActiveCameraForward();
   let heading: Vector4 = vehicle.GetWorldForward();
   let view: Int32 = Equals(vehicle.GetCameraManager().GetActivePerspective(), vehicleCameraPerspective.FPP) ? 0 : 1;
-  MouseDrive_Feed(vehicle, flags, vehicle.GetCurrentSpeed(), EnumInt(this.mouseDriveSettings.mouseDriveKey), this.MouseDriveSensitivity(), view, look.X, look.Y, heading.X, heading.Y);
-  this.MouseDriveSchedule(0.0);
+  // Along the vehicle, so backing up is negative.
+  let speed: Float = Vector4.Dot(vehicle.GetLinearVelocity(), heading);
+  MouseDrive_Feed(vehicle, flags, speed, EnumInt(this.mouseDriveSettings.mouseDriveKey), this.MouseDriveSensitivity(), view, look.X, look.Y, heading.X, heading.Y);
+  this.MouseDriveSchedule(0.001);
 }
 
 // The game's own slider: Settings, Controls, Steering Sensitivity. 0..1
