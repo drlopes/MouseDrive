@@ -1,4 +1,4 @@
-// MouseDrive 0.7 - tells the plugin where the camera looks and when it may steer.
+// MouseDrive 0.8 - tells the plugin where the camera looks and when it may steer.
 // The steering itself is in red4ext/plugins/MouseDrive/MouseDrive.dll.
 
 // flags: 1 = the mouse may steer, 2 = it steers unless the key is held (otherwise only while it is held)
@@ -71,12 +71,16 @@ public class MouseDriveTick extends DelayCallback {
 @addField(PlayerPuppet)
 private let mouseDriveSettings: ref<MouseDriveSettings>;
 
+@addField(PlayerPuppet)
+private let mouseDriveHint: ref<MouseDriveHint>;
+
 @wrapMethod(PlayerPuppet)
 protected cb func OnGameAttached() -> Bool {
   let result: Bool = wrappedMethod();
   if !IsDefined(this.mouseDriveSettings) {
     this.mouseDriveSettings = new MouseDriveSettings();
     this.mouseDriveSettings.Load();
+    this.mouseDriveHint = new MouseDriveHint();
     this.MouseDriveSchedule(1.0);
   }
   return result;
@@ -95,12 +99,14 @@ public final func MouseDriveUpdate() -> Void {
   let vehicle: wref<VehicleObject> = GetMountedVehicle(this);
   if !IsDefined(vehicle) || !vehicle.IsPlayerDriver() {
     MouseDrive_Feed(null, 0, 0.0, 0, 1.0, 1.0, 0, 0.0, 1.0, 0.0, 1.0);
+    this.mouseDriveHint.Update(this, false, "", EInputKey.IK_None);
     this.MouseDriveSchedule(0.25);
     return;
   }
   let flags: Int32 = 0;
   // Only while just driving: with a weapon out the mouse aims.
-  if this.GetPlayerStateMachineBlackboard().GetInt(GetAllBlackboardDefs().PlayerStateMachine.Vehicle) == EnumInt(gamePSMVehicle.Driving) && this.MouseDriveIsFree(vehicle) {
+  let driving: Bool = this.GetPlayerStateMachineBlackboard().GetInt(GetAllBlackboardDefs().PlayerStateMachine.Vehicle) == EnumInt(gamePSMVehicle.Driving) && this.MouseDriveIsManual(vehicle);
+  if driving && !this.MouseDriveIsMenuOpen() {
     flags = 1;
   }
   let settings: ref<MouseDriveSettings> = this.mouseDriveSettings;
@@ -109,6 +115,7 @@ public final func MouseDriveUpdate() -> Void {
     flags += 2;
     key = settings.mouseDriveFreeLookKey;
   }
+  this.mouseDriveHint.Update(this, driving && !this.PlayerLastUsedPad(), Equals(settings.mouseDriveMode, MouseDriveMode.Always) ? "Free Look" : "Mouse Steering", key);
   let look: Vector4 = GameInstance.GetCameraSystem(this.GetGame()).GetActiveCameraForward();
   let heading: Vector4 = vehicle.GetWorldForward();
   let view: Int32 = Equals(vehicle.GetCameraManager().GetActivePerspective(), vehicleCameraPerspective.FPP) ? 0 : 1;
@@ -129,9 +136,9 @@ private final func MouseDriveSensitivity() -> Float {
   return IsDefined(setting) ? setting.GetValue() / 100.0 : 1.0;
 }
 
-// Nothing else wants the mouse or the wheel: no menu, no list open, no auto-drive, no scene.
+// The player has the wheel: no auto-drive, no scene.
 @addMethod(PlayerPuppet)
-private final func MouseDriveIsFree(vehicle: wref<VehicleObject>) -> Bool {
+private final func MouseDriveIsManual(vehicle: wref<VehicleObject>) -> Bool {
   if vehicle.IsPerformingSceneAnimation() {
     return false;
   }
@@ -140,13 +147,20 @@ private final func MouseDriveIsFree(vehicle: wref<VehicleObject>) -> Bool {
   if IsDefined(drive) && (drive.GetBool(GetAllBlackboardDefs().UI_AutodriveData.AutoDriveEnabled) || drive.GetBool(GetAllBlackboardDefs().UI_AutodriveData.AutoDriveDelamain)) {
     return false;
   }
+  return true;
+}
+
+// Something else wants the mouse: a menu, or one of the lists that open while driving.
+@addMethod(PlayerPuppet)
+private final func MouseDriveIsMenuOpen() -> Bool {
+  let system: ref<BlackboardSystem> = GameInstance.GetBlackboardSystem(this.GetGame());
   let menu: ref<IBlackboard> = system.Get(GetAllBlackboardDefs().UI_System);
   if IsDefined(menu) && menu.GetBool(GetAllBlackboardDefs().UI_System.IsInMenu) {
-    return false;
+    return true;
   }
   let lists: ref<IBlackboard> = system.Get(GetAllBlackboardDefs().UIGameData);
   if IsDefined(lists) && (lists.GetBool(GetAllBlackboardDefs().UIGameData.Popup_Radio_IsShown) || lists.GetBool(GetAllBlackboardDefs().UIGameData.Popup_VehiclesManager_IsShown) || lists.GetBool(GetAllBlackboardDefs().UIGameData.Popup_CarColorPicker_IsShown)) {
-    return false;
+    return true;
   }
-  return true;
+  return false;
 }

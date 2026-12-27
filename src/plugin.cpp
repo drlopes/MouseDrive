@@ -1,4 +1,4 @@
-// MouseDrive 0.7 - RED4ext plugin for Cyberpunk 2077 2.5 (3.0.88.46235)
+// MouseDrive 0.8 - RED4ext plugin for Cyberpunk 2077 2.5 (3.0.88.46235)
 //
 // The player's vehicle goes where the camera looks: all the time except while a key is held (free look),
 // or only while a key is held. The scripts say which, and when that is allowed (MouseDrive_Feed, every frame); if they stop saying so, everything goes
@@ -319,7 +319,7 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle handle, RED4ex
     LARGE_INTEGER q; QueryPerformanceFrequency(&q); freq = q.QuadPart;
     GetModuleFileNameW((HMODULE)handle, folder, 1023); if (wchar_t* s = wcsrchr(folder, L'\\')) *s = 0;
     wchar_t f[1200]; _snwprintf(f, 1199, L"%ls\\MouseDrive.log", folder); logFile = _wfopen(f, L"w");
-    Log("MouseDrive 0.7");
+    Log("MouseDrive 0.8");
 
     LoadViews();
     auto* rtti = RED4ext::CRTTISystem::Get();
@@ -337,7 +337,7 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle handle, RED4ex
 RED4EXT_C_EXPORT void RED4EXT_CALL Query(RED4ext::v1::PluginInfo* info)
 {
     info->name = L"MouseDrive"; info->author = L"Daniel";
-    info->version = RED4EXT_V1_SEMVER(0, 7, 0);
+    info->version = RED4EXT_V1_SEMVER(0, 8, 0);
     info->runtime = RED4EXT_V1_FILEVER(3, 0, 88, 46235); // the memory layout is known for this one only
     info->sdk = RED4EXT_V1_SDK_VERSION_CURRENT;
 }

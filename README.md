@@ -20,17 +20,19 @@ In Mod Settings, under MouseDrive:
 | First-person sensitivity, cars | 60% | How hard a car turns when you look aside in first person |
 | First-person sensitivity, motorcycles | 70% | The same for motorcycles |
 
+While driving, the key to hold is shown in the game's own list of keys, next to Draw Weapon and Switch Camera. With a controller it isn't.
+
 A and D always win over the mouse. With a weapon out, the mouse aims as usual.
 
 ## The game's camera auto-centering
 
 The game turns the view back to the front after a while without mouse movement.
 
-**If you drive in first person, turning that off is recommended.** Looking aside is what keeps the vehicle turning there, so a view that centers itself would straighten you out in the middle of a long curve. [No Camera Auto Centering](https://www.nexusmods.com/cyberpunk2077/mods/2169) by DJ_Kovrik does it, with its `DisableForFPP` file. It isn't required.
+**If you drive in first person, turning that off is recommended.** Looking aside is what keeps the vehicle turning there, so a view that centers itself would straighten you out in the middle of a long curve. [No Camera Auto Centering](https://www.nexusmods.com/cyberpunk2077/mods/2169) by DJ_Kovrik does it. It isn't required.
 
 In third person it matters much less. The game has its own setting for it: Settings, Controls, Vehicle, Camera Auto Reset Time.
 
-MouseDrive doesn't depend on auto-centering, on or off. After free look it turns the view back by itself, through the cameras' own input. MouseDrive was developed with the first-person file installed, and hasn't been tested in the game without it.
+MouseDrive doesn't depend on auto-centering, on or off. After free look it turns the view back by itself, through the cameras' own input. MouseDrive was developed with that mod installed, and hasn't been tested in the game without it.
 
 ## Build
 
@@ -79,6 +81,10 @@ The view is turned through two hooks, both found by their RED4ext address hash:
 
 `view_learn` measures which way and how far each view answers, from the player's own looking around.
 
+### The key hint
+
+`KeyHint.reds` adds a row to the game's list with an action the game already has a picture for (left click), finds that row in the HUD through Codeware, and gives it the picture of the chosen key. If the row can't be found, it is taken away again rather than showing the wrong key.
+
 ### Motorcycles
 
 Motorcycles use `bike_steer`, with `BIKE_TIME` and `BIKE_PREDICT`. `sim/bike.c` is the model they were tuned on. The steering input answers almost in proportion there (about 45 degrees per second at full steering), so no wheel angle is needed. The game leans the bike by itself:
@@ -98,11 +104,12 @@ Motorcycles use `bike_steer`, with `BIKE_TIME` and `BIKE_PREDICT`. `sim/bike.c` 
 
 - **Cars and motorcycles:** done in third person, tested in the game with 0.5.
 - **First person:** done, tested in the game with 0.6.
-- **Always on and free look:** new in 0.7, waiting for their first drive in the real game.
+- **Always on and free look:** done, tested in the game with 0.7.
+- **Key hint:** new in 0.8, waiting for its first look in the real game.
 
 ## New version
 
-Update the version number in `src/plugin.cpp` (three places) and `MouseDrive.reds`, then commit and tag it (`git tag -a v0.5 -m "MouseDrive 0.5"`).
+Update the version number in `src/plugin.cpp` (three places) and the two `.reds` files, then commit and tag it (`git tag -a v0.5 -m "MouseDrive 0.5"`).
 
 ## License
 
