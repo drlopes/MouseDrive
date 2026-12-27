@@ -88,35 +88,38 @@ static float look_limit(const Limits *l, float speed)
     return speed <= l->mid ? lk_lerp(1, l->at_mid, speed, l->from, l->mid) : lk_lerp(l->at_mid, l->at_top, speed, l->mid, l->top);
 }
 
-/* How the camera behaves, measured while driving:
- *     camera turn = per_count * mouse input + ride * car turn
- * A camera that rides along (ride 1) would run away from the car for ever. */
-typedef struct {
-    double ii, ic, cc, ib, cb;          /* sums, slowly forgotten */
-    float t, in, cam, car;              /* the window being filled */
-    float per_count, ride; int known;
-} Camera;
-
-static void camera_learn(Camera *c, float dt, float input, float cam_turn, float car_turn)
+/* How the view answers its yaw input: degrees turned per degree asked, sign included. Learned from the
+ * player's own looking around. In first person the view also turns along with the vehicle (ride 1). */
+typedef struct { double xx, xy; float t, in, out; float gain; int known; } View;
+static void view_learn(View *w, float dt, float input, float look_turn, float car_turn, float ride)
 {
-    if (fabsf(cam_turn) > 25 || fabsf(car_turn) > 25) { c->t = c->in = c->cam = c->car = 0; return; } /* a cut */
-    c->t += dt; c->in += input; c->cam += cam_turn; c->car += car_turn;
-    if (c->t < 0.25f) return;
-    {
-        double keep = 0.997, d;
-        c->ii = c->ii * keep + (double)c->in * c->in; c->ic = c->ic * keep + (double)c->in * c->car; c->cc = c->cc * keep + (double)c->car * c->car;
-        c->ib = c->ib * keep + (double)c->in * c->cam; c->cb = c->cb * keep + (double)c->car * c->cam;
-        c->t = c->in = c->cam = c->car = 0;
-        d = c->ii * c->cc - c->ic * c->ic;
-        if (c->ii <= 0 || c->cc < 400 || d < 0.05 * c->ii * c->cc) return;
-        {
-            float g = (float)((c->ib * c->cc - c->cb * c->ic) / d), r = (float)((c->cb * c->ii - c->ib * c->ic) / d);
-            if (g * g * c->ii < 400 || g == 0) return; /* not looked around enough yet */
-            c->per_count = g; c->ride = lk_clamp(r, 0, 1); c->known = 1;
-        }
-    }
+    if (fabsf(look_turn) > 25 || fabsf(car_turn) > 25) { w->t = w->in = w->out = 0; return; } /* a cut */
+    w->t += dt; w->in += input; w->out += look_turn - ride * car_turn;
+    if (w->t < 0.25f) return;
+    w->xx = w->xx * 0.99 + (double)w->in * w->in; w->xy = w->xy * 0.99 + (double)w->in * w->out;
+    w->t = w->in = w->out = 0;
+    if (w->xx > 100) { float g = (float)(w->xy / w->xx); if (fabsf(g) > 0.3f && fabsf(g) < 3) { w->gain = g; w->known = 1; } }
+}
+/* Input that brings the view `offset` degrees back, quickly at first and settling softly. */
+static float view_return(const View *w, float dt, float offset)
+{
+    float step = lk_clamp(-offset * (1 - expf(-dt / 0.10f)), -500 * dt, 500 * dt);
+    return w->known ? step / w->gain : 0;
 }
 
-/* Input to add so that the view stays put while the car turns under it. */
-static float camera_hold(const Camera *c, float car_turn) { return c->known ? -c->ride * car_turn / c->per_count : 0; }
+/* When the mouse steers all the time: whether it may take over yet. After free look the view has to be
+ * back ahead first, or the vehicle would swerve to wherever the player was looking. After anything else
+ * (A or D, a menu, standing still) it takes over at once unless the view is far off to the side. */
+typedef struct { int on, looked, back; float t, last; } Engage;
+static int engage(Engage *e, float dt, int want, int looking, float offset, float close)
+{
+    float limit;
+    if (!want) { e->on = e->back = 0; e->t = 0; e->looked |= looking; return 0; }
+    if (e->on) return 1;
+    if (!e->back) { if (!e->looked && fabsf(offset) < 20) return e->on = 1; e->back = 1; e->last = offset; }
+    e->t += dt; limit = e->t > 0.6f ? 10 : close;
+    if (fabsf(offset) < limit || (e->last * offset < 0 && fabsf(e->last - offset) < 30)) { e->on = 1; e->back = e->looked = 0; }
+    e->last = offset;
+    return e->on;
+}
 #endif

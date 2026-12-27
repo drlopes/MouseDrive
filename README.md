@@ -1,6 +1,6 @@
 # MouseDrive
 
-A Cyberpunk 2077 mod for steering with the mouse. Hold the left mouse button and the car turns toward where you look. A and D still work as usual.
+A Cyberpunk 2077 mod for steering with the mouse. The vehicle goes where you look, and holding a key lets you look around freely. A and D still work as usual.
 
 Working title. Made for game version 2.5.
 
@@ -12,8 +12,25 @@ redscript, RED4ext, Codeware and Mod Settings. Strength follows the game's own s
 
 In Mod Settings, under MouseDrive:
 
-- **Hold to steer:** the key, left mouse button by default.
-- **First-person sensitivity (%):** how hard the vehicle turns when you look to the side in first person. 75 by default, 10 to 200. Third person is not affected.
+| Setting | Default | |
+|---|---|---|
+| Mouse steering | Always on | *Always on:* the mouse steers, and holding the free look key lets you look around. *Hold to steer:* the mouse only steers while the steering key is held |
+| Free look key | Left mouse button | For Always on. Let go and the view returns to straight ahead |
+| Steering key | Left mouse button | For Hold to steer |
+| First-person sensitivity, cars | 60% | How hard a car turns when you look aside in first person |
+| First-person sensitivity, motorcycles | 70% | The same for motorcycles |
+
+A and D always win over the mouse. With a weapon out, the mouse aims as usual.
+
+## The game's camera auto-centering
+
+The game turns the view back to the front after a while without mouse movement.
+
+**If you drive in first person, turning that off is recommended.** Looking aside is what keeps the vehicle turning there, so a view that centers itself would straighten you out in the middle of a long curve. [No Camera Auto Centering](https://www.nexusmods.com/cyberpunk2077/mods/2169) by DJ_Kovrik does it, with its `DisableForFPP` file. It isn't required.
+
+In third person it matters much less. The game has its own setting for it: Settings, Controls, Vehicle, Camera Auto Reset Time.
+
+MouseDrive doesn't depend on auto-centering, on or off. After free look it turns the view back by itself, through the cameras' own input. MouseDrive was developed with the first-person file installed, and hasn't been tested in the game without it.
 
 ## Build
 
@@ -49,7 +66,18 @@ Lower `TURN_TIME` is sharper. Too low and the car weaves at speed.
 
 ### First person works like a stick
 
-In third person the view stays put while the vehicle turns, so the vehicle arrives where you look. In first person the view turns along with the vehicle (measured in the game with 0.5), and the mouse input written by the plugin doesn't change that. Looking aside is therefore a turn that lasts until you look ahead again. The first-person setting scales how far aside counts, in `aim`.
+In third person the view stays put while the vehicle turns, so the vehicle arrives where you look. In first person the view turns along with the vehicle (measured in the game with 0.5). Looking aside is therefore a turn that lasts until you look ahead again. The first-person setting scales how far aside counts, in `aim`.
+
+### Always on
+
+`engage` decides when the mouse may take over. After free look the view is brought back first, so letting go never makes the vehicle swerve. After A or D, a menu, a weapon or standing still, it takes over at once unless the view is more than 20 degrees aside. If the view can't be brought back, steering waits until the player looks ahead.
+
+The view is turned through two hooks, both found by their RED4ext address hash:
+
+- **Third person** (`2468354322`): the camera adds its yaw input at `+0x350`, in degrees, to its yaw at `+0x404`.
+- **First person** (`2531201123`): `FPPCameraComponent::Rotate`, whose second number is the yaw change.
+
+`view_learn` measures which way and how far each view answers, from the player's own looking around.
 
 ### Motorcycles
 
@@ -61,7 +89,7 @@ Motorcycles use `bike_steer`, with `BIKE_TIME` and `BIKE_PREDICT`. `sim/bike.c` 
 
 ## Good to know
 
-- The mod writes `MouseDrive.log`, `drive-log.csv` and `camera.txt` to `red4ext/plugins/MouseDrive`. The CSV is a recording of the drive, useful for tuning.
+- The mod writes `MouseDrive.log`, `drive-log.csv` and `view.txt` to `red4ext/plugins/MouseDrive`. The CSV is a recording of the drive, useful for tuning.
 - The game never runs a `DelayCallbackNextFrame` requested inside another callback. Use `DelayCallback` there.
 - The wheel angle inside the game is mirrored: left is positive.
 - Field offsets in `plugin.cpp` are for game 2.5 (3.0.88.46235). Check them before supporting another version.
@@ -69,7 +97,8 @@ Motorcycles use `bike_steer`, with `BIKE_TIME` and `BIKE_PREDICT`. `sim/bike.c` 
 ## Status
 
 - **Cars and motorcycles:** done in third person, tested in the game with 0.5.
-- **First person:** works in the game. Its sensitivity setting is new in 0.6.
+- **First person:** done, tested in the game with 0.6.
+- **Always on and free look:** new in 0.7, waiting for their first drive in the real game.
 
 ## New version
 

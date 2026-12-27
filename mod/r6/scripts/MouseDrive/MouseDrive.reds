@@ -1,25 +1,53 @@
-// MouseDrive 0.6 - tells the plugin where the camera looks and when it may steer.
+// MouseDrive 0.7 - tells the plugin where the camera looks and when it may steer.
 // The steering itself is in red4ext/plugins/MouseDrive/MouseDrive.dll.
 
-// flags: 1 = the mouse may steer
+// flags: 1 = the mouse may steer, 2 = it steers unless the key is held (otherwise only while it is held)
 // returns: 1 = steering with the mouse right now
 public static native func MouseDrive_Feed(vehicle: wref<VehicleObject>, flags: Int32, speed: Float, key: Int32, sensitivity: Float, aim: Float, view: Int32, lookX: Float, lookY: Float, carX: Float, carY: Float) -> Int32;
+
+enum MouseDriveMode {
+  Always = 0,
+  Hold = 1
+}
 
 public class MouseDriveSettings extends IScriptable {
   @runtimeProperty("ModSettings.mod", "MouseDrive")
   @runtimeProperty("ModSettings.category", "Mouse steering")
-  @runtimeProperty("ModSettings.displayName", "Hold to steer")
-  @runtimeProperty("ModSettings.description", "Hold this while driving and the vehicle goes where you look. It does nothing while a weapon is out.")
+  @runtimeProperty("ModSettings.displayName", "Mouse steering")
+  @runtimeProperty("ModSettings.description", "Always on: the vehicle goes where you look, and holding the free look key lets you look around. Hold to steer: the mouse only steers while you hold the steering key.")
+  @runtimeProperty("ModSettings.displayValues.Always", "Always on")
+  @runtimeProperty("ModSettings.displayValues.Hold", "Hold to steer")
+  public let mouseDriveMode: MouseDriveMode = MouseDriveMode.Always;
+
+  @runtimeProperty("ModSettings.mod", "MouseDrive")
+  @runtimeProperty("ModSettings.category", "Mouse steering")
+  @runtimeProperty("ModSettings.displayName", "Free look key")
+  @runtimeProperty("ModSettings.description", "For Always on. Hold it to look around without steering. Let go and the view returns to straight ahead.")
+  public let mouseDriveFreeLookKey: EInputKey = EInputKey.IK_LeftMouse;
+
+  @runtimeProperty("ModSettings.mod", "MouseDrive")
+  @runtimeProperty("ModSettings.category", "Mouse steering")
+  @runtimeProperty("ModSettings.displayName", "Steering key")
+  @runtimeProperty("ModSettings.description", "For Hold to steer. Hold it and the vehicle goes where you look.")
   public let mouseDriveKey: EInputKey = EInputKey.IK_LeftMouse;
 
   @runtimeProperty("ModSettings.mod", "MouseDrive")
   @runtimeProperty("ModSettings.category", "Mouse steering")
-  @runtimeProperty("ModSettings.displayName", "First-person sensitivity (%)")
-  @runtimeProperty("ModSettings.description", "How hard the vehicle turns when you look to the side in first person. Lower is calmer, higher is sharper. Third person is not affected.")
+  @runtimeProperty("ModSettings.displayName", "First-person sensitivity, cars (%)")
+  @runtimeProperty("ModSettings.description", "How hard a car turns when you look to the side in first person. Lower is calmer, higher is sharper. Third person is not affected.")
   @runtimeProperty("ModSettings.min", "10")
   @runtimeProperty("ModSettings.max", "200")
   @runtimeProperty("ModSettings.step", "5")
-  public let mouseDriveFirstPerson: Int32 = 75;
+  public let mouseDriveFirstPersonCars: Int32 = 60;
+
+  @runtimeProperty("ModSettings.mod", "MouseDrive")
+  @runtimeProperty("ModSettings.category", "Mouse steering")
+  @runtimeProperty("ModSettings.displayName", "First-person sensitivity, motorcycles (%)")
+  @runtimeProperty("ModSettings.description", "How hard a motorcycle turns when you look to the side in first person. Lower is calmer, higher is sharper. Third person is not affected.")
+  @runtimeProperty("ModSettings.min", "10")
+  @runtimeProperty("ModSettings.max", "200")
+  @runtimeProperty("ModSettings.step", "5")
+  public let mouseDriveFirstPersonBikes: Int32 = 70;
 
   @if(ModuleExists("ModSettingsModule"))
   public func Load() -> Void {
@@ -75,13 +103,22 @@ public final func MouseDriveUpdate() -> Void {
   if this.GetPlayerStateMachineBlackboard().GetInt(GetAllBlackboardDefs().PlayerStateMachine.Vehicle) == EnumInt(gamePSMVehicle.Driving) && this.MouseDriveIsFree(vehicle) {
     flags = 1;
   }
+  let settings: ref<MouseDriveSettings> = this.mouseDriveSettings;
+  let key: EInputKey = settings.mouseDriveKey;
+  if Equals(settings.mouseDriveMode, MouseDriveMode.Always) {
+    flags += 2;
+    key = settings.mouseDriveFreeLookKey;
+  }
   let look: Vector4 = GameInstance.GetCameraSystem(this.GetGame()).GetActiveCameraForward();
   let heading: Vector4 = vehicle.GetWorldForward();
   let view: Int32 = Equals(vehicle.GetCameraManager().GetActivePerspective(), vehicleCameraPerspective.FPP) ? 0 : 1;
-  let aim: Float = view == 0 ? Cast<Float>(this.mouseDriveSettings.mouseDriveFirstPerson) / 100.0 : 1.0;
+  let aim: Float = 1.0;
+  if view == 0 {
+    aim = Cast<Float>(IsDefined(vehicle as BikeObject) ? settings.mouseDriveFirstPersonBikes : settings.mouseDriveFirstPersonCars) / 100.0;
+  }
   // Along the vehicle, so backing up is negative.
   let speed: Float = Vector4.Dot(vehicle.GetLinearVelocity(), heading);
-  MouseDrive_Feed(vehicle, flags, speed, EnumInt(this.mouseDriveSettings.mouseDriveKey), this.MouseDriveSensitivity(), aim, view, look.X, look.Y, heading.X, heading.Y);
+  MouseDrive_Feed(vehicle, flags, speed, EnumInt(key), this.MouseDriveSensitivity(), aim, view, look.X, look.Y, heading.X, heading.Y);
   this.MouseDriveSchedule(0.001);
 }
 

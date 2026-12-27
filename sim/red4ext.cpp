@@ -23,11 +23,11 @@ static void* reallocf(void*,void** r,void** a,uint64_t n){r[0]=realloc(a[0],n);r
 static void* reallocA(void*,void** r,void** a,uint64_t n,uint32_t){r[0]=realloc(a[0],n);r[1]=(void*)n;return r;}
 static void growArray(char* a,uint32_t n,uint32_t size,...){*(void**)a=realloc(*(void**)a,(size_t)n*size);*(uint32_t*)(a+8)=n;}
 static uint32_t nextIndex=5; static void* globals[4096]; static char vault[0x28000]; static void* fnVtbl[16];
-static void updateInput(void*){} static uint64_t retn0(){return 0;}
+static void updateInput(void*){} static void thirdPerson(void*,float){} static char firstPerson(void*,float,float,float,float,float,char){return 0;} static uint64_t retn0(){return 0;}
 static std::vector<uint32_t> unknown;
 extern "C" __declspec(dllexport) uintptr_t RED4ext_ResolveAddress(uint32_t h){
     #define R(n,v) if(h==(uint32_t)(n))return (uintptr_t)(v);
-    R(H::CRTTISystem_Get,&rttiGet)R(H::CNamePool_AddCstr,&addName)R(H::CBaseFunction_ctor,&ctor)R(H::CGlobalFunction_vtbl,fnVtbl)R(H::CScriptNativeFunctionMap_NextFunctionIndex,&nextIndex)R(H::CScriptNativeFunctionMap_NativeGlobals,globals)R(H::Memory_Vault,vault)R(H::Memory_Vault_Alloc,&alloc)R(H::Memory_Vault_Realloc,&reallocf)R(H::Memory_Vault_ReallocAligned,&reallocA)R(H::DynArray_Realloc,&growArray)R(501486464u,&updateInput)
+    R(H::CRTTISystem_Get,&rttiGet)R(H::CNamePool_AddCstr,&addName)R(H::CBaseFunction_ctor,&ctor)R(H::CGlobalFunction_vtbl,fnVtbl)R(H::CScriptNativeFunctionMap_NextFunctionIndex,&nextIndex)R(H::CScriptNativeFunctionMap_NativeGlobals,globals)R(H::Memory_Vault,vault)R(H::Memory_Vault_Alloc,&alloc)R(H::Memory_Vault_Realloc,&reallocf)R(H::Memory_Vault_ReallocAligned,&reallocA)R(H::DynArray_Realloc,&growArray)R(501486464u,&updateInput)R(2468354322u,&thirdPerson)R(2531201123u,&firstPerson)
     unknown.push_back(h); return (uintptr_t)&retn0;}
 static bool attach(void*,void* t,void* d,void** o){printf("hook %p -> %p\n",t,d);*o=t;return t&&d;} static bool detach(void*,void*){return true;}
 extern "C" __declspec(dllexport) int Rehearse(const wchar_t* dll){
