@@ -1,4 +1,4 @@
-// MouseDrive 0.8 - tells the plugin where the camera looks and when it may steer.
+// MouseDrive 0.9 - tells the plugin where the camera looks and when it may steer.
 // The steering itself is in red4ext/plugins/MouseDrive/MouseDrive.dll.
 
 // flags: 1 = the mouse may steer, 2 = it steers unless the key is held (otherwise only while it is held)

@@ -83,7 +83,11 @@ The view is turned through two hooks, both found by their RED4ext address hash:
 
 ### The key hint
 
-`KeyHint.reds` adds a row to the game's list with an action the game already has a picture for (left click), finds that row in the HUD through Codeware, and gives it the picture of the chosen key. If the row can't be found, it is taken away again rather than showing the wrong key.
+`KeyHint.reds` adds a row to the game's list with an action the game already has a picture for (`mouse_left`), finds that row in the HUD through Codeware, and gives it the picture of the chosen key. Three things to know:
+
+- The list isn't there yet right after loading a save. `InitializedInputHintManagerList` says when it is.
+- A row gets one picture for each button bound to its action, so the action must have exactly one.
+- The action has to be cleared before `SetInputKey`, or the game keeps drawing the action's own key.
 
 ### Motorcycles
 
@@ -105,7 +109,7 @@ Motorcycles use `bike_steer`, with `BIKE_TIME` and `BIKE_PREDICT`. `sim/bike.c` 
 - **Cars and motorcycles:** done in third person, tested in the game with 0.5.
 - **First person:** done, tested in the game with 0.6.
 - **Always on and free look:** done, tested in the game with 0.7.
-- **Key hint:** new in 0.8, waiting for its first look in the real game.
+- **Key hint:** new in 0.8, reworked in 0.9 after its first look in the real game.
 
 ## New version
 
